@@ -238,3 +238,17 @@ podman logs jegan-web1
 docker rename <old-container-name> <new-container-name>
 podman rename <old-container-name> <new-container-name>
 ```
+
+## Info - Volume Mounting
+<pre>
+- Container are used as a temporary resource, hence application data including logs ideally has a longer live time compared to the container itself
+- as Containers are created on need basis and destroyed once we are done with it, hence we need to persist the data in an external storage
+- External storage is referred as Volume(Disk/Storage)
+</pre>
+
+## Lab - Mouting an external disk path inside container to persist the container application data externally
+```
+mkdir ~/nginx
+echo "Nginx Works !" > ~/nginx/index.html
+docker run -d --name jegan-nginx --hostname jegan-nginx -v ~/nginx:/usr/share/nginx/html nginx:latest
+```
