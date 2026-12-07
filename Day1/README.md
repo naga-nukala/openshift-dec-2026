@@ -86,6 +86,7 @@ What a container is not ?
 - every VM represents a fully functional Operating System
 - every container represents one single application, because container is an application process
   that runs in a separate namespace
+- all container that runs in a linux machine shares the H/W resources from the underlying Host OS
 </pre>
 
 ## Lab - Creating a docker container and run it the background
