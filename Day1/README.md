@@ -135,3 +135,24 @@ docker ps
 ```
 docker pull redis:alpine3.22
 ```
+
+## Lab - Downloading container images using Podman
+```
+podman pull registry.access.redhat.com/ubi9/openjdk-17-runtime:1.24-7
+podman pull docker.io/nginx:latest
+```
+
+Listing images
+```
+podman images
+```
+
+## Lab - Creating a container in Podman
+```
+podman run -d --name jegan-web1 --hostname jegan-web1 docker.io/nginx:latest
+```
+
+List running containers
+```
+podman ps
+```
