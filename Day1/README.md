@@ -223,3 +223,9 @@ hostname -i
 hostname
 exit
 ```
+
+## Lab - Checking logs
+```
+docker logs jegan-web1
+podman logs jegan-web1
+```
