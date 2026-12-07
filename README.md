@@ -16,6 +16,12 @@ https://forms.cloud.microsoft/r/uJDHxfXWSX
 # Terminal Tab 1 (Window)
 docker --version
 docker images
+# In case you get permission denied error, type the below command to get it fixed
+id # Most likely you joined docker user group but it wasn't refreshed yet, so docker group will be missing
+newgrp docker
+id  # This should show docker user group
+docker images
+
 
 # Terminal Tab 2 (Window)
 podman version
