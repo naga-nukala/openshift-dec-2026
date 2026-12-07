@@ -54,3 +54,19 @@
       - uses cRun/CRI-O Container Runtime
   
 </pre>
+
+## Info - Docker Registries
+<pre>
+- Docker supports 3 types of Docker Registries
+  1. Local Docker Registry ( this is a folder created by Server to manage images and containers )
+  2. Private Docker Registry ( Can be setup using JFrog Artifactory or Sonatype Nexus )
+  3. Remote Docker Registry ( Docker Hub Website )
+</pre>
+
+## Info - Docker Overview
+<pre>
+- Docker is developed in Golang by a organization called Docker Inc
+- Docker comes in 2 flavours
+  1. Docker Community Edition - Docker CE
+  2. Docker Enterprise Edition - Docker EE
+</pre>
