@@ -71,6 +71,23 @@
   2. Docker Enterprise Edition - Docker EE
 </pre>
 
+## Info - Container vs Virtual Machine (OS)
+<pre>
+What is common?
+- Container gets its own IP address just like VMs get an IP Address
+- Container has its own file system ( files & folders ) just like VM
+- Container has its own Network Stack just like VM
+- each Container has its own Port range 0-65535 just like VMs
+What a container is not ?
+- Container is not an Operating System
+- though it looks like one
+- Container don't have their own dedicated Hardware resources but VMs have
+- Container don't have their own OS Kernel, but Guest OS running inside VMs have their own Kernel
+- every VM represents a fully functional Operating System
+- every container represents one single application, because container is an application process
+  that runs in a separate namespace
+</pre>
+
 ## Lab - Creating a docker container and run it the background
 ```
 docker run -dit --name jegan-c1 --hostname jegan-c1 ubuntu:latest /bin/bash
