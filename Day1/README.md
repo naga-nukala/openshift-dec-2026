@@ -207,3 +207,19 @@ Restarting containers
 podman restart jegan-web1
 docker restart jegan-web1
 ```
+
+## Lab - Getting inside a container shell
+```
+podman ps
+podman exec -it jegan-c1 /bin/bash
+hostname -i
+hostname
+ls
+exit
+
+docker ps
+docker exec -it jegan-c1 /bin/bash
+hostname -i
+hostname
+exit
+```
