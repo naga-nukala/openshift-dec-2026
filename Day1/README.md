@@ -87,7 +87,7 @@ ubuntu:latest - docker container image name, latest/tag is the version of the co
 </pre>
 
 
-Listing all currently running contianers
+Listing all currently running containers
 ```
 docker ps
 ```
