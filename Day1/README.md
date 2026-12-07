@@ -226,6 +226,9 @@ exit
 
 ## Lab - Checking logs
 ```
+docker run -d --name jegan-web1 --hostname jegan-web1 nginx:latest
+podman run -d --name jegan-web1 --hostname jegan-web1 nginx:latest
+
 docker logs jegan-web1
 podman logs jegan-web1
 ```
