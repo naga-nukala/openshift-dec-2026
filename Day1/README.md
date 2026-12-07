@@ -178,3 +178,32 @@ docker ps
 docker stop jegan-web1 && docker rm jegan-web1
 docker rmi nginx:latest
 ```
+
+## Lab - Start, Stopping and Restarting containers
+
+Stopping a running container
+```
+podman ps
+podman stop jegan-web1
+
+docker ps
+docker stop jegan-web1
+```
+
+Starting exited container
+```
+# Listing all containers including the ones not running
+podman ps -a
+podman start jegan-web1
+podman ps
+
+docker ps -a
+docker start jegan-web1
+ps
+```
+
+Restarting containers
+```
+podman restart jegan-web1
+docker restart jegan-web1
+```
