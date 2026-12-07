@@ -156,3 +156,9 @@ List running containers
 ```
 podman ps
 ```
+
+## Lab - Inspect container images
+```
+docker image inspect nginx:latest
+podman image inspect docker.io/nginx:latest
+```
