@@ -1,1 +1,54 @@
 # Day 1
+
+## Info - Hypervisor Overview
+<pre>
+- Virtualization technology, this helps us run multiple OS on the same laptop/desktop/workstation/server
+- there are 2 types of virtualization softwares
+  1. Type 1 - a.k.a Bare Metal Hypervisors
+     - The Hypervisor itself acts as a tiny OS
+     - ideal for Servers & Workstations
+     - provides near-native hardware performance
+     - examples
+       - KVM ( Linux Distributions )
+       - Hyper-V ( Windows Servers )
+       - VMWare vSphere ( vCenter )
+  2. Type 2 - a.k.a Hosted Hypervisors
+     - This type of Hypervisor software are installed on top of some Host OS ( Windows,Linux, Mac )
+     - ideal for Laptops, Desktops & Workstations
+     - there would be a slight performance degradation
+- The OS that runs within the Virtual Machine(VM) is called Guest OS ( Linux, Windows, Mac )
+- each VM represents one fully functional OS
+- each VM gets its own dedicated Hardware resources like
+  - CPU
+  - RAM
+  - Storage
+  - etc
+  - hence, this type of virtualization is called heavy-weight virtualization
+- virtualization technology disrupted the way IT industry worked in the past
+</pre>
+
+## Info - Containerization
+<pre>
+- this is light-weight application virtualization technology that works on top a Linux Kernel
+- Linux Kernel support 2 features that makes containerization possible
+  1. Namespace
+     - this helps in isolating one container from the other
+  2. Control Groups ( CGroups )
+     - this helps in applying resource quota restriction on the container level
+     - example
+       - how much CPU one container can utilize at the max can be controlled
+       - how much RAM & Storage one container can utlized at the max can be controlled
+- is a linux technology
+- Container Runtime
+  - is a low-level software that depends on Linux Kernel to manage containers and images
+  - it is not so user-friendly, hence end-user normally don't use it directly
+  - examples
+    - cRun, runC, CRI-O
+- Container Engine
+  - is a high-level software that depends on Container Runtimes to manage containers and images
+  - it is very user-friendly, hence end-users only tend to use the Container engines
+  - examples
+    - Docker 
+    - Podman
+  
+</pre>
