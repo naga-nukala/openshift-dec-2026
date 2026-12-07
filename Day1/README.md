@@ -162,3 +162,19 @@ podman ps
 docker image inspect nginx:latest
 podman image inspect docker.io/nginx:latest
 ```
+
+## Lab - Deleting Containers and Images
+```
+podman images
+podman ps
+
+podman stop jegan-web1 && podman rm jegan-web1
+podman rmi docker.io/nginx:latest
+
+
+docker images
+docker ps
+
+docker stop jegan-web1 && docker rm jegan-web1
+docker rmi nginx:latest
+```
