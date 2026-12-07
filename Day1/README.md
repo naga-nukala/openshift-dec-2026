@@ -70,3 +70,24 @@
   1. Docker Community Edition - Docker CE
   2. Docker Enterprise Edition - Docker EE
 </pre>
+
+## Lab - Creating a docker container and run it the background
+```
+docker run -dit --name jegan-c1 --hostname jegan-c1 ubuntu:latest /bin/bash
+```
+
+In the command above
+<pre>
+run - creates a new containers and start it
+dit - daemon/background interative terminal
+jegan-c1 - name of the container as referred by docker internal
+jegan-c1 - hostname of the container, used as an alternate to IP address
+ubuntu:latest - docker container image name, latest/tag is the version of the container image
+/bin/bash - we would like launch a bash terminal as the default application inside terminal
+</pre>
+
+
+Listing all currently running contianers
+```
+docker ps
+```
