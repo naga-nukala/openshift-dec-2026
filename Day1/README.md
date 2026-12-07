@@ -229,3 +229,9 @@ exit
 docker logs jegan-web1
 podman logs jegan-web1
 ```
+
+## Lab - Renaming a container
+```
+docker rename <old-container-name> <new-container-name>
+podman rename <old-container-name> <new-container-name>
+```
