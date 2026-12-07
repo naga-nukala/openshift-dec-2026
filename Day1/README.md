@@ -251,4 +251,11 @@ podman rename <old-container-name> <new-container-name>
 mkdir ~/nginx
 echo "Nginx Works !" > ~/nginx/index.html
 docker run -d --name jegan-nginx --hostname jegan-nginx -v ~/nginx:/usr/share/nginx/html nginx:latest
+
+docker inspect jegan-nginx | grep IPA
+curl http://172.17.0.4:80
+
+# Change the local index.hmlt file in your lab machine and nginx web server should server your local index.html file
+echo "My Nginx web server works - serving page from my home directory" > ~/nginx/index.html
+curl http://172.17.0.4:80
 ```
