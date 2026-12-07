@@ -5,3 +5,8 @@
 
 ## Server 2 
 ![server2](server2.png)
+
+## Pre-test url
+<pre>
+https://forms.cloud.microsoft/r/uJDHxfXWSX
+</pre>
