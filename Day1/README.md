@@ -89,6 +89,18 @@ What a container is not ?
 - all container that runs in a linux machine shares the H/W resources from the underlying Host OS
 </pre>
 
+## Info - Docker vs Podman
+<pre>
+- Docker allows containerized application to run as root user
+- Podman is rootless, i.e regular applications are allowed to run as only non-root user
+- Docker follows client/server architecture, while Podman is a stand-alone tool
+- Docker organizes container images in server wide location, while Podman maintains images on user-leve
+- When one linux user creates a container, other users on the same OS can view/edit/delete thoss containers in Docker
+- When one linux user download a container images, other users can view/edit/delete those images in Docker
+- As Podman maintains images and containers on user-level, container created by one user is not visible for other users
+- Same way, Podman images are only visible for those users who downloaded it, other users on the same machine can't view/manage them
+</pre>
+
 ## Lab - Creating a docker container and run it the background
 ```
 docker run -dit --name jegan-c1 --hostname jegan-c1 ubuntu:latest /bin/bash
