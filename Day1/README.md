@@ -118,3 +118,8 @@ List and see the running containers
 ```
 docker ps
 ```
+
+## Lab - Download container image from Remote Registry to Local Registry
+```
+docker pull redis:alpine3.22
+```
