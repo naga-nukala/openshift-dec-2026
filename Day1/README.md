@@ -109,3 +109,12 @@ Listing all currently running containers
 ```
 docker ps
 ```
+
+## Lab - Creating a container with resource upper limits
+```
+docker run -dit --name jegan-c2 --hostname jegan-c2 --cpus=1.5 --memory=64m --memory-swap=64m ubuntu:latest /bin/bash
+```
+List and see the running containers 
+```
+docker ps
+```
