@@ -48,7 +48,9 @@
   - is a high-level software that depends on Container Runtimes to manage containers and images
   - it is very user-friendly, hence end-users only tend to use the Container engines
   - examples
-    - Docker 
+    - Docker
+      - uses runC Container Runtime
     - Podman
+      - uses cRun/CRI-O Container Runtime
   
 </pre>
