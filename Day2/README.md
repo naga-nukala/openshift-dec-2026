@@ -164,7 +164,7 @@ oc & kubectl
 - both make REST call to API Server for all command executed using these tools
 </pre>
 
-## Info - Where can I locate the Openshift credentials and access details
+## Lab - Where can I locate the Openshift credentials and access details
 ```
 cat ~/openshift.txt
 
@@ -201,3 +201,7 @@ oc describe node/worker02.ocp4.palmeto.org
 oc describe node/worker03.ocp4.palmeto.org
 ```
 
+## Lab - Create a project to deploy applications into it
+```
+oc 
+```
