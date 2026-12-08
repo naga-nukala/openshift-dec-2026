@@ -219,5 +219,5 @@ oc delete project jegan
 
 ## Lab - Create a project to deploy applications into it
 ```
-oc 
+oc new-project jegan
 ```
