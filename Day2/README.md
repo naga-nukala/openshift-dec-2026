@@ -201,6 +201,22 @@ oc describe node/worker02.ocp4.palmeto.org
 oc describe node/worker03.ocp4.palmeto.org
 ```
 
+## Lab - Switching betwen project in CLI
+```
+oc project default
+oc project jegan
+```
+
+## Lab - Finding current active project
+```
+oc project
+```
+
+## Lab - Deleting a project ( Make sure you are only deleting the project you created )
+```
+oc delete project jegan
+```
+
 ## Lab - Create a project to deploy applications into it
 ```
 oc 
