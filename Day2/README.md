@@ -313,3 +313,18 @@ oc get pods --show-labels -l app=nginx,pod-template-hash=78667dbbbb
 oc describe rs/hello-fcbdc9989
 oc get pods --show-labels -l app=hello,pod-template-hash=fcbdc9989
 ```
+
+## Lab - Scale up/down a deployment 
+Scale up - add more pods to handle multiple current access
+```
+oc get deploy
+oc scale deploy/nginx --replicas=5
+oc get pods
+```
+
+Scale down - reduce pods as there is not much user traffic
+```
+oc get deploy
+oc scale deploy/nginx --replicas=3
+oc get pods
+```
