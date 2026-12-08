@@ -1,1 +1,114 @@
 # Day 2
+
+## Info - Container Orchestration Platform 
+<pre>
+- The motivation for using Container Orchestration Platform are
+  - in-built load-balancing
+  - in-built monitoring features
+  - self-heals our application what it aborts, crashes, becomes non-responsive, etc.,
+  - provides all features to make our application Highly Available (HA)
+  - it has features to expose your application for internal only consumption or to external world
+  - in-built scale up/down, i.e when the user traffic to your application increases, it can automatically
+    add additional application instances, similarly when the traffic comes down, it can scale down remove
+    idle application instances within a safe limit/range
+  - rolling update
+    - is a way one can upgrade their application from one version to other within minimal or no down time
+  - service discovery
+  - deployment strategies
+    - blue/green
+    - canary, etc.,
+- examples
+  - Docker SWARM
+  - Kubernetes
+  - Rancher
+  - Red Hat Openshift
+  - eks
+  - aks
+  - ROSA
+  - ARO
+</pre>
+
+## Info - Docker SWARM
+<pre>
+- is a Docker Inc's native Container Orchestration Platform
+- hence, it only supports Docker containerized application workloads
+- it is light-weight setup
+- easy to install, easy to learn
+- ideal for dev/qa environment
+- it is not production-grade
+</pre>
+
+## Info - Kubernetes
+<pre>
+- it is a Container Orchestration Platform from Google
+- Google developed this for their internal use in the name borg
+- Google used it internal for long time before they decided to make it an opensource
+- Google refactored/refined borg and made it as an opensource project by donating it
+  to Cloud Native Cloud Foundation (CNCF)
+- ever since it is one of the most robust opensource Container Orchestration platform
+- it works as a Cluster of many server(node)
+- node can be a Physical Server, Virtual Machine, ec2 instance from AWS, azure VM, etc.,
+- there are 2 types of nodes
+  1. Master Node
+     - Control Plane components will be running
+  2. Worker Node
+     - User application will be deployed in this
+- there can be multiple master and worker nodes
+- to make it more Highly available, multiple master nodes in odd number can be added to the cluster
+- Control Plane Components supports the Container Orchestration features
+- Control Plane Components manages the user applications that are deployed in the cluster
+- Generally, master nodes won't allow deploying user applications, but it can be configured to allow
+  user application on master nodes as well
+- it is a command-line only tool
+- application are deployed as Pod
+- Pod is the smallest unit that can be deployed into Kuberentes
+- Pod is a logical group of containers
+- each Pod has atleast 2 containers
+  1. application container
+  2. Secret hidden Infra Container called pause container ( it provides networking )
+- Unlike Docker/Podman containers where each containers get an IP address, in Kuberentes
+  IP address is assigned only the Pod level
+- all the containers in the same Pod will share/get the same IP address
+</pre>
+
+## Info - Control plane components
+<pre>
+- Control plane components are called static pods
+1. API Server ( Pod )
+2. etcd key/value datastore (Pod)
+3. Scheduler (Pod)
+4. Controller Manager(s) - Collection of many Controller (Pod)
+</pre>
+
+## Info - Kubelet Container Agent
+<pre>
+- is a service that runs in every node ( master and worker )
+- Kubelet agent start the control plane components
+- /etc/kubernetes/manifests in every node
+- In master nodes, the /etc/kubernetes/manifests folder has yml to create api-server, etcd, controller-managers and the scheduler
+- this keeps monitoring all the Pods running on the current node and it reports the status to API Server via REST calls
+  in regular interval like a heart-beat notification
+</pre>
+
+## Info - API Server
+<pre>
+- has REST API's for all the features supported by Kubernetes/Openshift
+- it is the heart & brain of Kubernetes & Openshift
+- it maintains the cluster and application status in the etcd database
+- API Server is the only component that has read/write access to the etcd database
+- Whenever API Server makes a change in etcd database it results in triggering an event 
+</pre>
+
+## Info - etcd
+<pre>
+- it is an independent opensource distributed key/value database used by Kubernetes & Openshift
+- it generally works as a cluster ( group of etcd instances )
+- when etcd forms a cluster, each etcd will synchronize data between them
+- to form a minimal cluster, we need atleast 3 instances
+</pre>
+
+## Info - Scheduler
+<pre>
+- it is responsible to identify a healthy node where any new Pod can be deployed
+- Scheduler notifies the API Server with its scheduling recommendations as a REST call
+</pre>
