@@ -187,7 +187,7 @@ podman ps
 
 podman stop jegan-web1 && podman rm jegan-web1
 podman rmi docker.io/nginx:latest
-
+Port Forwarding
 
 docker images
 docker ps
@@ -306,4 +306,82 @@ Test if the copied web page is served by nginx web server
 curl http://172.17.0.2:80
 ```
 
+## Lab - Setting up a load-balancer with port-forward 
+
+Let's create 3 web server containers
+```
+docker run -d --name jegan-nginx1 --hostname jegan-nginx1 nginx:latest
+docker run -d --name jegan-nginx2 --hostname jegan-nginx2 nginx:latest
+docker run -d --name jegan-nginx3 --hostname jegan-nginx3 nginx:latest
+```
+
+Let's create a load balancer container
+```
+docker run -d --name jegan-lb --hostname jegan-lb -p 9000:80 nginx:latest
+```
+
+We need to find the IP addresses of our web server containers to configure in the load balancer container
+```
+docker inspect -f {{.NetworkSettings.Networks.bridge.IPAddress}} jegan-nginx1
+docker inspect -f {{.NetworkSettings.Networks.bridge.IPAddress}} jegan-nginx2
+docker inspect -f {{.NetworkSettings.Networks.bridge.IPAddress}} jegan-nginx3
+```
+
+We need to configure the loadbalancer with the above IPs as backend endpoints
+```
+user  nginx;
+worker_processes  auto;
+
+error_log  /var/log/nginx/error.log notice;
+pid        /run/nginx.pid;
+
+
+events {
+    worker_connections  1024;
+}
+
+http {
+    upstream myapp1 {
+        server 172.17.0.2:80;
+        server 172.17.0.3:80;
+        server 172.17.0.4:80;
+    }
+
+    server {
+        listen 80;
+
+        location / {
+            proxy_pass http://myapp1;
+        }
+    }
+}
+```
+
+We need to copy the nginx.conf file from local machine to the lb container
+```
+docker cp nginx.conf jegan-lb:/etc/nginx/nginx.conf
+```
+
+To apply the config changes, we need to restart the load balancer container
+```
+docker restart nginx-lb
+docker ps
+```
+
+Optionally, we can also customize the webserver pages
+```
+echo "Web Server 1" > index.html
+docker cp index.html jegan-nginx1:/usr/share/nginx/html/index.html
+
+echo "Web Server 2" > index.html
+docker cp index.html jegan-nginx2:/usr/share/nginx/html/index.html
+
+echo "Web Server 3" > index.html
+docker cp index.html jegan-nginx3:/usr/share/nginx/html/index.html
+```
+
+Now you can access the load balancer from your lab machine web browser
+```
+http://192.168.11.202:9000
+```
 
