@@ -136,6 +136,7 @@
   - Webconsole (GUI)
   - User Management
   - S2I ( Source to Image )
+  - comes to Internal Image Registry out of the box
 - Openshift only support CRI-O Container Runtime unlike Kubernetes
 - Openshift Master Nodes
   - we can only install Red Hat Enterprise Core OS (RHCOS) 
