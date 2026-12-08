@@ -258,5 +258,28 @@ oc get deploy,rs,po
 
 Listing pods and seeing their IP address and the nodes where they are running
 ```
-o
+oc get pods -o wide
+```
+
+## Lab - Finding more details about a deployment, replicaset or a pod
+```
+oc project jegan
+oc describe deploy/nginx
+oc describe rs/nginx-78667dbbbb
+oc describe pod/nginx-78667dbbbb-bm9nt
+```
+
+## Lab - Editing deploy,rs,po
+```
+oc project jegan
+oc edit deploy/nginx
+oc edit rs/nginx-78667dbbbb
+oc edit pod/nginx-78667dbbbb-bm9nt
+```
+
+## Lab - Delete a deploy,rs,po
+```
+oc delete deploy/hello
+oc delete rs/nginx-78667dbbbb
+oc delete pod/nginx-78667dbbbb-bm9nt
 ```
