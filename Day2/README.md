@@ -145,3 +145,30 @@
 - In Openshift, ports upto 1024 are reserved for internal use
 - Core OS restricts certain folder with read-only access like /var, /bin, /usr/bin, etc
 </pre>
+
+
+## Info - Kubernetes and Openshift tools
+<pre>
+kubeadm 
+- is an administration tool used to setup Kubernetes
+- helps in boostrapping master nodes
+- helps in joining worker nodes to the cluster
+- helps in removing worker/master nodes from the cluster
+kubectl
+- is a Kubernetes client tool, this is what we use almost all the time
+  to deploy and manage applications in Kubernetes
+oc 
+- is the client tool used in Openshift
+- it combines kubeadm and kubectl
+oc & kubectl
+- both make REST call to API Server for all command executed using these tools
+</pre>
+
+## Lab - Listing the Openshift cluster nodes
+```
+oc --version
+kubectl --version
+
+oc get nodes
+oc get nodes -o wide
+```
