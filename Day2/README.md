@@ -166,8 +166,8 @@ oc & kubectl
 
 ## Lab - Listing the Openshift cluster nodes
 ```
-oc --version
-kubectl --version
+oc version
+kubectl version
 
 oc get nodes
 oc get nodes -o wide
