@@ -69,6 +69,15 @@
 - Unlike Docker/Podman containers where each containers get an IP address, in Kuberentes
   IP address is assigned only the Pod level
 - all the containers in the same Pod will share/get the same IP address
+- Kubernetes also provides ways to extend K8s API and features
+  - In order to add a new type of resource, we can create a Custom Resource Definition (CRD)
+  - In order to manage our custom resource, we can provide a Custom Controller
+  - One or more Custom Resources & one or more Custom Controllers can be packaged as Kubernetes Operators
+  - Kubernetes Operators can be developed in
+    - Operator SDK using Golang or Ansible or Python Kubernetes Operator Framework
+- In Kubernetes
+  - we can install any linux distribution of our choice into master and worker nodes
+  - we can install any container runtime that implements the Container Runtime Interface(CRI) used by kubelet
 </pre>
 
 ## Info - Control plane components
@@ -111,4 +120,27 @@
 <pre>
 - it is responsible to identify a healthy node where any new Pod can be deployed
 - Scheduler notifies the API Server with its scheduling recommendations as a REST call
+</pre>
+
+## Info - Red Hat Openshift 
+<pre>
+- Red Hat Openshift is Red Hat's distribution of Kubernetes
+- Openshift is developed on top of opensource Kubernetes with many addition features
+- Features in Openshift
+  - Build
+  - BuildConfig
+  - DeploymentConfig
+  - Route
+  - Project
+  - ImageStream
+  - Webconsole (GUI)
+  - User Management
+  - S2I ( Source to Image )
+- Openshift only support CRI-O Container Runtime unlike Kubernetes
+- Openshift Master Nodes
+  - we can only install Red Hat Enterprise Core OS (RHCOS) 
+- Openshift Worker Nodes
+  - we can between RHEL or RHCOS in case of worker nodes
+- In Openshift, ports upto 1024 are reserved for internal use
+- Core OS restricts certain folder with read-only access like /var, /bin, /usr/bin, etc
 </pre>
