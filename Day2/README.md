@@ -283,3 +283,33 @@ oc delete deploy/hello
 oc delete rs/nginx-78667dbbbb
 oc delete pod/nginx-78667dbbbb-bm9nt
 ```
+
+## Lab - Understand the use of labels
+```
+oc project jegan
+oc get deploy --show-labels
+oc get rs --show-labels
+oc get pods --show-labels
+
+# Observe the selector section in the describe output of each command below
+oc describe deploy/nginx
+oc describe rs/nginx-78667dbbbb
+oc describe pod/nginx-78667dbbbb-bm9nt
+```
+
+How Deployment Controller will identify the pods that belongs to a particular deployment.  Each deployment
+has a selector label, using the labels as selector it will identify the pods under a deployment
+```
+oc get pods --show-labels -l app=nginx
+oc get pods --show-labels -l app=hello
+```
+
+How ReplicaSet Controller will identify the pods that are managed by it. Each replicaset has a sector label,
+using the the labels are selector it will identify the pods under a ReplicaSet
+```
+oc describe rs/nginx-78667dbbbb
+oc get pods --show-labels -l app=nginx,pod-template-hash=78667dbbbb
+
+oc describe rs/hello-fcbdc9989
+oc get pods --show-labels -l app=hello,pod-template-hash=fcbdc9989
+```
