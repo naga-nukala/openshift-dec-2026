@@ -277,4 +277,33 @@ echo "My Nginx web server works - serving page from my home directory" > ~/nginx
 curl http://172.17.0.4:80
 ```
 
+## Lab - Copying a file from local machine to a container
+Let's create a new container
+```
+docker run -d --name jegan-nginx --hostname jegan-nginx nginx:latest
+```
+
+Let's list the container
+```
+docker ps | grep jegan
+docker ps -f "name=jegan"
+```
+
+Let's create an index html page
+```
+echo "Welcome to Nginx home page !" > index.html
+docker cp index.html jegan-nginx:/usr/share/nginx/html/index.html
+```
+
+Find the IP Address of the container
+```
+docker inspect jegan-nginx | grep IPA
+docker inspect -f {{.NetworkSettings.Networks.bridge.IPAddress}} jegan-nginx
+```
+
+Test if the copied web page is served by nginx web server
+```
+curl http://172.17.0.2:80
+```
+
 
