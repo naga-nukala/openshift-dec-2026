@@ -221,3 +221,41 @@ oc delete project jegan
 ```
 oc new-project jegan
 ```
+
+## Lab - Deploying our first application into Openshift from CLI using imperative approach
+Replace 'jegan' with your project name
+```
+oc project jegan
+oc create deploy nginx --image=image-registry.openshift-image-registry.svc:5000/openshift/bitnami-nginx:1.25 --replicas=3
+```
+
+List all deployment under your project
+```
+oc get deployments
+oc get deployment
+oc get deploy
+```
+
+List all replicasets
+```
+oc get replicasets
+oc get replicaset
+oc get rs
+```
+
+List all pods
+```
+oc get pods
+oc get pod
+oc get po
+```
+
+Listing multiple resources
+```
+oc get deploy,rs,po
+```
+
+Listing pods and seeing their IP address and the nodes where they are running
+```
+o
+```
