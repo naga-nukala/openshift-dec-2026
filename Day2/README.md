@@ -328,3 +328,20 @@ oc get deploy
 oc scale deploy/nginx --replicas=3
 oc get pods
 ```
+
+## Lab - Getting inside the pod shell
+```
+# This will take inside a randomly selected nginx pod shell
+oc rsh deploy/nginx
+hostname
+hostname -i
+ls
+exit
+
+# This will take inside a specific pod shell
+oc exec -it pod/nginx-78667dbbbb-bm9nt -- sh
+hostname
+hostname -i
+ls
+exit
+```
