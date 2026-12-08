@@ -10,7 +10,7 @@
   - it has features to expose your application for internal only consumption or to external world
   - in-built scale up/down, i.e when the user traffic to your application increases, it can automatically
     add additional application instances, similarly when the traffic comes down, it can scale down remove
-    idle application instances within a safe limit/range
+    idle application instances within a safe  limit/range
   - rolling update
     - is a way one can upgrade their application from one version to other within minimal or no down time
   - service discovery
@@ -190,3 +190,14 @@ kubectl version
 oc get nodes
 oc get nodes -o wide
 ```
+
+## Lab - Finding meta-data about nodes
+```
+oc describe node/master01.ocp4.palmeto.org
+oc describe node/master02.ocp4.palmeto.org
+oc describe node/master03.ocp4.palmeto.org
+oc describe node/worker01.ocp4.palmeto.org
+oc describe node/worker02.ocp4.palmeto.org
+oc describe node/worker03.ocp4.palmeto.org
+```
+
