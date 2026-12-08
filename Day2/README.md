@@ -173,6 +173,15 @@ oc whoami --show-server
 oc whoami --show-console 
 ```
 
+## Lab - Login to Openshift from CLI
+```
+# Server 1
+oc login -u kubeadmin -p sv3Je-M2IaS-qLuXw-gIuPU https://api.ocp4.palmeto.org:6443 --insecure-skip-tls-verify=true
+
+# Server 2
+oc login -u kubeadmin -p M5wF7-CwiWW-Xuofx-eWA5p https://api.ocp4.palmeto.org:6443 --insecure-skip-tls-verify=true
+```
+
 ## Lab - Listing the Openshift cluster nodes
 ```
 oc version
