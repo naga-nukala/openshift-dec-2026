@@ -380,8 +380,11 @@ echo "Web Server 3" > index.html
 docker cp index.html jegan-nginx3:/usr/share/nginx/html/index.html
 ```
 
-Now you can access the load balancer from your lab machine web browser
+Now you can access the load balancer from your lab machine web browser ( observe the round robin algorithm in action )
 ```
 http://192.168.11.202:9000
+http://192.168.11.202:9000
+http://192.168.11.202:9000
+
 ```
 
