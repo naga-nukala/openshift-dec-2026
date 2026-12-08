@@ -164,6 +164,15 @@ oc & kubectl
 - both make REST call to API Server for all command executed using these tools
 </pre>
 
+## Info - Where can I locate the Openshift credentials and access details
+```
+cat ~/openshift.txt
+
+oc whoami
+oc whoami --show-server
+oc whoami --show-console 
+```
+
 ## Lab - Listing the Openshift cluster nodes
 ```
 oc version
