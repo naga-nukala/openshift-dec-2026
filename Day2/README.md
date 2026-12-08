@@ -226,6 +226,7 @@ oc new-project jegan
 Replace 'jegan' with your project name
 ```
 oc project jegan
+oc describe imagestream/bitnami-nginx -n openshift
 oc create deploy nginx --image=image-registry.openshift-image-registry.svc:5000/openshift/bitnami-nginx:1.25 --replicas=3
 ```
 
