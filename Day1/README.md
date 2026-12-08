@@ -101,6 +101,23 @@ What a container is not ?
 - Same way, Podman images are only visible for those users who downloaded it, other users on the same machine can't view/manage them
 </pre>
 
+## Info - Skopeo Overview
+<pre>
+- Skopeo is a command-line tool for working with container images and registries without a daemon 
+  and without pulling images to local storage. 
+- Red Hat maintains it alongside Podman and Buildah, and it ships in RHEL and the OpenShift client tooling
+- Why should I use Skopeo instead of Podman/Docker
+  - Podman/Docker pull plus push downloads every layer to disk and needs storage
+  - Skopeo streams layers registry to registry, skips layers the target already has, and runs fine in a CI pod with no root and no daemon
+</pre>
+
+## Info - Buildah Overview
+<pre>
+- Buildah is a command-line tool for building OCI container images without a daemon
+- It can run rootless, and it doesn't need a Containerfile, though it reads one fine
+- Red Hat maintains it with Podman and Skopeo, and Podman's own podman build uses Buildah's code
+</pre>
+
 ## Lab - Creating a docker container and run it the background
 ```
 docker run -dit --name jegan-c1 --hostname jegan-c1 ubuntu:latest /bin/bash
