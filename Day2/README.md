@@ -345,3 +345,19 @@ hostname -i
 ls
 exit
 ```
+
+## Lab - Creating a internal clusterip service for nginx deploy
+```
+oc project jegan
+oc get deploy
+
+# Create internal service, port 8080 is the port used by the nginx webserver internally, hence we can't change it
+oc expose deploy/nginx --type=ClusterIP --port=8080
+
+# Create an external route to access from outside the cluster
+oc expose service/nginx 
+
+
+oc get route
+curl http://nginx-jegan.apps.ocp4.palmeto.org
+```
