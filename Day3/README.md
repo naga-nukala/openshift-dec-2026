@@ -96,3 +96,5 @@ oc expose svc/nginx -o yaml --dry-run=client > nginx-route.yml
 - It will also create custom container image with our application packaged in it
 - Using that custom image from internal registry, it will deploy our application
 </pre>
+
+## Lab - 
