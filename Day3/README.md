@@ -53,6 +53,23 @@ curl http://<node-name>:<node-port-of-this-service>
 curl http://master01.ocp4.palmeto.org:30820
 ```
 
+## Lab - Declaratively create an external LoadBalancer service for nginx deployment
+```
+oc project jegan
+
+oc expose deploy/nginx -o yaml --type=LoadBalancer --port=8080 --dry-run=client
+oc expose deploy/nginx -o yaml --type=LoadBalancer --port=8080 --dry-run=client > nginx-nodeport-svc.yml
+
+oc delete -f nginx-nodeport-svc.yml
+oc apply -f  nginx-lb-svc.yml
+
+oc get svc
+
+oc get nodes -o wide
+curl http://<lb-service-external-ip:<service-port>
+curl http://192.168.100.50:8080
+```
+
 ## Lab - Declaratively create a route to access from outside the cluster
 ```
 
