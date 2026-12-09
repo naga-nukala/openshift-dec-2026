@@ -361,3 +361,18 @@ oc expose service/nginx
 oc get route
 curl http://nginx-jegan.apps.ocp4.palmeto.org
 ```
+
+## Lab - Building a custom image for a springboot application using Multi-stage Dockerfile
+```
+cd ~
+git clone https://github.com/tektutor/spring-ms.git
+cd spring-ms
+cat Dockerfile
+
+docker build -t tektutor/hello-microservice:1.0 .
+
+docker run -d --name hello-jegan --hostname hello-jegan tektutor/hello-microservice:1.0
+docker ps
+docker inspect hello-jegan | grep IPA
+curl http://172.17.0.25:8080
+```
