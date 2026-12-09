@@ -75,3 +75,24 @@ curl http://192.168.100.50:8080
 
 oc expose svc/nginx -o yaml --dry-run=client > nginx-route.yml
 ```
+
+## Info - S2I
+<pre>
+- Deploying application directly from application code
+- We can deploy our application by providing the GitHub, equivalent code repo url 
+- There are many strategies
+  - source
+  - docker
+  - custom
+- BuildConfig
+  - this will capture the github url
+  - capture the strategy
+  - output - image published into internal registry
+  - followed -deploying application into openshift
+- Build
+  - is an instance of BuildConfig
+  - Build Controller will create a Pod to run the application build
+  - for each Build, it creates one Pod and application is compiled inside that Pod
+- It will also create custom container image with our application packaged in it
+- Using that custom image from internal registry, it will deploy our application
+</pre>
