@@ -166,8 +166,9 @@ oc new-project jegan
 export REGISTRY=$(oc get route default-route -n openshift-image-registry \
 --template='{{ .spec.host }}')
 echo $REGISTRY
+export IMAGE=quay.io/tektutor/hello-microservice:1.0
 
-skopeo login -u $(oc whoami) -p $(oc whoami -t) --tls-verify=false $REGISTRY
+skopeo login -u kubeadmin -p sv3Je-M2IaS-qLuXw-gIuPU --tls-verify=false $REGISTRY
 
 skopeo copy --dest-tls-verify=false \
 docker://$IMAGE \
@@ -183,4 +184,6 @@ Deploy the application into openshift
 oc new-app --image-stream=hello-microservice:1.0 --name=hello-microservice
 oc expose service/hello-microservice
 oc get pods,svc,route
+
+curl http://hello-microservice-jegan.apps.ocp4.palmeto.org
 ```
