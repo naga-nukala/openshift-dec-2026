@@ -30,3 +30,31 @@ oc apply -f nginx-clusterip-svc.yml
 
 oc get svc
 ```
+
+## Lab - Declaratively create an external nodeport service for nginx deployment
+Note
+<pre>
+- Kubernetes/Openshift reserves port 30000-32767 range for NodePort services
+</pre>
+
+```
+oc project jegan
+
+oc expose deploy/nginx -o yaml --type=NodePort --port=8080 --dry-run=client
+oc expose deploy/nginx -o yaml --type=NodePort --port=8080 --dry-run=client > nginx-nodeport-svc.yml
+
+oc delete -f nginx-clusterip-svc.yml
+oc apply -f  nginx-nodeport-svc.yml
+
+oc get svc
+
+oc get nodes -o wide
+curl http://<node-name>:<node-port-of-this-service>
+curl http://master01.ocp4.palmeto.org:30820
+```
+
+## Lab - Declaratively create a route to access from outside the cluster
+```
+
+oc expose svc/nginx -o yaml --dry-run=client > nginx-route.yml
+```
