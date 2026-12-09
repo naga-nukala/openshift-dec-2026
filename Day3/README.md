@@ -18,3 +18,15 @@ oc create -f nginx-deploy.yml --save-config=true
 
 oc get deploy,rs,po
 ```
+
+## Lab - Declaratively create an internal clusterip service for nginx deployment
+```
+oc project jegan
+
+oc expose deploy/nginx -o yaml --type=ClusterIP --port=8080 --dry-run=client
+oc expose deploy/nginx -o yaml --type=ClusterIP --port=8080 --dry-run=client > nginx-clusterip-svc.yml
+
+oc apply -f nginx-clusterip-svc.yml
+
+oc get svc
+```
