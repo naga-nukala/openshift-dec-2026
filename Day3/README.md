@@ -66,7 +66,7 @@ oc apply -f  nginx-lb-svc.yml
 oc get svc
 
 oc get nodes -o wide
-curl http://<lb-service-external-ip:<service-port>
+curl http://<lb-service-external-ip>:<service-port>
 curl http://192.168.100.50:8080
 ```
 
