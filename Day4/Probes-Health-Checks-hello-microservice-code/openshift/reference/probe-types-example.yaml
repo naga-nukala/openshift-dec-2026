@@ -1,0 +1,26 @@
+# Step 4: the three probe types as container fields (a fragment, not a full object)
+        livenessProbe:
+          httpGet:
+            path: /actuator/health/liveness
+            port: 8081
+            scheme: HTTP                 # HTTPS if the port serves TLS
+                                         # (the kubelet does not verify the certificate)
+            httpHeaders:
+            - name: X-Probe
+              value: kubelet
+          periodSeconds: 5
+          timeoutSeconds: 2
+          failureThreshold: 3
+        readinessProbe:
+          tcpSocket:
+            port: 8080
+        startupProbe:
+          exec:
+            command: ["curl", "-fsS", "-m", "2", "-o", "/dev/null",
+                      "http://localhost:8081/actuator/health/liveness"]
+          periodSeconds: 5
+          failureThreshold: 36
+        # gRPC services only:
+        # livenessProbe:
+        #   grpc:
+        #     port: 9090
