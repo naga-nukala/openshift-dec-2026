@@ -189,7 +189,7 @@ curl -sk -X POST -H 'X-GitHub-Event: push' -H 'Content-Type: application/json' \
 oc get builds -w
 
 # After build completes
-oc describe build hello-microservice-5 | grep -E 'Build trigger cause|Commit|Message'
+oc describe build hello-microservice-4 | grep -E 'Build trigger cause|Commit|Message'
 
 # Pushes to other branches are ignored
 sed 's#refs/heads/master#refs/heads/feature#' github-push.json > github-feature.json
@@ -199,7 +199,7 @@ oc get builds | tail -1
 
 # Generic webhook
 curl -sk -X POST $GEN_URL | jq -r '.metadata.name'
-oc describe build hello-microservice-6 | grep 'Build trigger cause'
+oc describe build hello-microservice-5 | grep 'Build trigger cause'
 
 cat > generic-rollback.json <<EOF
 {
@@ -220,8 +220,8 @@ EOF
 curl -sk -X POST -H 'Content-Type: application/json' \
 --data-binary @generic-rollback.json $GEN_URL | jq -r '.metadata.name'
 
-oc describe build hello-microservice-7 | grep -E 'Build trigger cause|Commit'
-oc get build hello-microservice-7 -o jsonpath='{.spec.strategy.sourceStrategy.env}' | jq
+oc describe build hello-microservice-6 | grep -E 'Build trigger cause|Commit'
+oc get build hello-microservice-6 -o jsonpath='{.spec.strategy.sourceStrategy.env}' | jq
 ```
 Expected output
 <pre>
