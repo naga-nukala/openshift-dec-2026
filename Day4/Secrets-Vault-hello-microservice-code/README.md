@@ -4,23 +4,23 @@ Companion code for `Lab-Secrets-Vault-hello-microservice.pdf` (Day 4 add-on lab,
 
 | Path | What it is | Lab step |
 |---|---|---|
-| `starter/` | The app as the ConfigMaps lab left it (Spring Boot 4.0.10, `/config`, Actuator on 8081) | 1 |
-| `solution/` | After Step 1: adds Spring Cloud Vault (off by default), `DbProperties`, `SecretController` (`/secret`) and the `configtree:/etc/secrets/` import. Steps 2 to 11 use this code unchanged | 1-11 |
-| `openshift/hello-api-key.yaml` | Immutable Opaque Secret written with `stringData` | 2 |
-| `openshift/vault/hello-read-policy.hcl` | Vault policy that reads `secret/data/jegan/hello` only | 5 |
-| `openshift/admin/external-secrets-operator.yaml` | ADMIN: OperatorGroup and Subscription for the Red Hat ESO | 6 |
-| `openshift/admin/externalsecretsconfig.yaml` | ADMIN: deploys ESO and opens egress to Vault on 8200 | 6 |
-| `openshift/eso-secretstore.yaml`, `eso-externalsecret.yaml` | SecretStore and ExternalSecret | 6 |
-| `openshift/admin/vault-secrets-operator.yaml` | ADMIN: Subscription for the Vault Secrets Operator | 7 |
-| `openshift/vso-connection-auth.yaml`, `vso-vaultstaticsecret.yaml` | VaultConnection, VaultAuth, VaultStaticSecret | 7 |
-| `openshift/hello-agent-patch.yaml` | Vault Agent Injector annotations for `hello-agent` | 8 |
-| `commands/` | Every command from the lab, one file per step, including the Helm install of Vault | all |
+| `starter/` | The app as the ConfigMaps lab left it (Spring Boot 4.0.10, `/config`, Actuator on 8081) | - |
+| `solution/` | Adds Spring Cloud Vault (off by default), `DbProperties`, `SecretController` (`/secret`) and the `configtree:/etc/secrets/` import. Copy it into your `spring-ms` clone at the start of the lab | all |
+| `openshift/hello-api-key.yaml` | Immutable Opaque Secret written with `stringData` (optional extra) | 1 |
+| `openshift/vault/hello-read-policy.hcl` | Vault policy that reads `secret/data/jegan/hello` only | 4 |
+| `openshift/admin/external-secrets-operator.yaml` | ADMIN: OperatorGroup and Subscription for the Red Hat ESO | setup |
+| `openshift/admin/externalsecretsconfig.yaml` | ADMIN: deploys ESO and opens egress to Vault on 8200 | setup |
+| `openshift/eso-secretstore.yaml`, `eso-externalsecret.yaml` | SecretStore and ExternalSecret | 5 |
+| `openshift/admin/vault-secrets-operator.yaml` | ADMIN: Subscription for the Vault Secrets Operator | setup |
+| `openshift/vso-connection-auth.yaml`, `vso-vaultstaticsecret.yaml` | VaultConnection, VaultAuth, VaultStaticSecret | 6 |
+| `openshift/hello-agent-patch.yaml` | Vault Agent Injector annotations for `hello-agent` | 7 |
+| `commands/` | Every command from the lab, one file per section | all |
 
 The lab commands use `jegan`, the trainer's user name and OpenShift project. Replace `jegan` with your own Linux user name wherever it appears, in the `commands/` files and in the YAML files.
 
 The Vault role `jegan-hello`, the policy `jegan-hello-read` and the path `secret/jegan/hello` all carry the user name too.
 
-Step 9 (Spring Cloud Vault) needs no extra file: it is switched on with environment variables, listed in `commands/step09-*.sh`.
+Run the commands from the `openshift/` folder of this zip when they apply a file. Topic 8 (Spring Cloud Vault) needs no file: it is switched on with environment variables.
 
 `solution/` here is the `starter/` of the Certificates/TLS lab.
 

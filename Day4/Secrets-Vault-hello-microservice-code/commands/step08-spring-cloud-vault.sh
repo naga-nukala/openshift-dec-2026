@@ -1,10 +1,12 @@
 # Secrets and Vault lab
-# Commands for Step 9, copied from the lab handout.
+# Commands for Step 8, copied from the lab handout.
 # Paste them one block at a time: some wait for Ctrl+C, some are ADMIN only.
 
-# Create hello-scv with the hello-vault service account and switch Spring Cloud Vault on with environment variables. None of these values is secret:
-mkapp hello-scv
-oc rollout pause deploy/hello-scv
+# The app logs in to Vault itself. Create hello-scv, run it as hello-vault and switch Spring Cloud Vault on. None of these values is secret
+oc create deployment hello-scv \
+    --image=image-registry.openshift-image-registry.svc:5000/jegan/hello-microservice:latest
+oc set probe deploy/hello-scv --readiness \
+    --get-url=http://:8081/actuator/health/readiness --initial-delay-seconds=5
 oc set serviceaccount deploy/hello-scv hello-vault
 oc set env deploy/hello-scv \
     SPRING_CLOUD_VAULT_ENABLED=true \
@@ -14,7 +16,5 @@ oc set env deploy/hello-scv \
     SPRING_CLOUD_VAULT_FAIL_FAST=true \
     SPRING_CONFIG_IMPORT=vault://secret/jegan/hello \
     'DB_USERNAME=${username}' 'DB_PASSWORD=${password}'
-oc rollout resume deploy/hello-scv
 oc rollout status deploy/hello-scv
-show hello-scv
-oc logs deploy/hello-scv | grep -iE 'vault|Started'
+oc exec deploy/hello-scv -c hello-microservice -- curl -s localhost:8080/secret; echo
