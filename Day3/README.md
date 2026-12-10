@@ -246,7 +246,7 @@ oc new-app registry.access.redhat.com/ubi8/openjdk-17~https://github.com/tektuto
 oc logs -f bc/hello
 oc get bc,is,deploy,svc -l app=hello
 oc expose svc/hello
-curl -s http://$(oc get rout hello -o jsonpath='{.spec.host}')/
+curl -s http://$(oc get route hello -o jsonpath='{.spec.host}')/
 
 # Observe how long normally a build takes without Maven mirror
 oc get build hello-1 -o jsonpath='{.status.duration}{"\n"}'
