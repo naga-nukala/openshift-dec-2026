@@ -1067,7 +1067,7 @@ cp src/main/resources/application.yaml ~/spring-ms/src/main/resources/
 
 Log in, create the project, build and deploy. oc login asks for your password
 ```
-oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc login -u kubeadmin -p M5wF7-CwiWW-Xuofx-eWA5p --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
 oc delete project jegan --ignore-not-found
 while oc get project jegan >/dev/null 2>&1; do sleep 5; done
 oc new-project jegan
