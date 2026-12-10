@@ -262,3 +262,24 @@ oc start-build hello --follow | grep -iE 'mirror|Downloaded from|BUILD'
 oc start-build hello --wait
 oc get builds -l buildconfig=hello
 ```
+
+## Lab - Binary builds
+Note
+<pre>
+- Build application jar on your laptop and send only the jar to Openshift
+- Useful when your CI already built the jar, or when the cluster can't reach your Git server
+</pre>
+
+Create a binary buildconfig
+```
+oc new-binary --binary --name=hello-bin --image-stream=java:openjdk-17
+cd ~/spring-ms
+mvn package -DskipTests
+oc start-build hello-bin --from-file=target/spring-hello-1.0.jar --follow
+
+# Deploy
+oc new-app hello-bin --name=hello-bin
+oc rollout status deploy/hello-bin
+oc exec deploy/hello-bin -- ls -l /deployments
+
+```
