@@ -257,3 +257,233 @@ oc delete project jegan
 rm -f triggers-imagestreams.yaml hello-bc.yaml webhook-access.yaml \
 github-*.json generic-rollback.json
 ```
+
+## Lab - ConfigMaps
+
+```
+cd ~
+git clone https://github.com/tektutor/spring-ms.git && cd spring-ms
+```
+
+Replace the pom.xml with the one in solution folder
+```
+cd ~/openshift-dec-2026
+git pull
+cd Day4/ConfigMaps-hello-microservice-code/solution
+
+# Replace pom.xml
+cp pom.xml ~/spring-ms
+
+# Replace Application.java
+cp src/main/java/com/example/springboot/Application.java src/main/java/com/example/springboot/Application.java
+
+# Replace HelloController.java
+cp src/main/java/com/example/springboot/HelloController.java src/main/java/com/example/springboot/HelloController.java
+
+# Copy
+cp src/main/resources/application.yaml src/main/resources/application.yaml
+
+
+# Point the Dockerfile at Java 21
+cd ~/spring-ms
+mvn -q package -DskipTests
+java -jar target/spring-hello-1.0.jar &
+curl -s localhost:8080/config; echo
+HELLO_MESSAGE="Hi from my shell" java -jar target/spring-hello-1.0.jar
+# Ctrl+C after it
+```
+
+Expected output
+<pre>
+{"message":"Hello Microservice 1.0 !","environment":"local","activeProfiles":
+[],"messageSource":"default in HelloProperties.java"}
+</pre>
+
+#### Build and deploy with S2I
+```
+oc login -u jegan https://api.ocp4.palmeto.org:6443
+oc new-project jegan
+oc new-build --name=hello-microservice --binary=true \
+registry.access.redhat.com/ubi9/openjdk-21:latest
+oc start-build hello-microservice --from-dir=. --follow
+oc new-app --image-stream=hello-microservice:latest --name=hello-microservice
+```
+
+Expose the app and add a readiness probe on the Actuator port. The probe makes every rollout in this lab
+wait until the new pod is ready, so the Route never sends traffic to a starting pod
+```
+oc expose service/hello-microservice --port=8080
+oc set probe deploy/hello-microservice --readiness \
+--get-url=http://:8081/actuator/health/readiness --initial-delay-seconds=5
+oc rollout status deploy/hello-microservice
+HOST=$(oc get route hello-microservice -o jsonpath='{.spec.host}')
+curl -s http://$HOST/; echo
+curl -s http://$HOST/config | jq
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://$HOST/actuator/refresh
+```
+
+Expected output
+<pre>
+Uploading directory "." as binary input for the build ...
+...
+[INFO] BUILD SUCCESS
+INFO Copying deployments from target to /deployments...
+'/tmp/src/target/spring-hello-1.0.jar' -> '/deployments/spring-hello-1.0.jar'
+...
+Push successful
+route.route.openshift.io/hello-microservice exposed
+deployment.apps/hello-microservice probes updated
+deployment "hello-microservice" successfully rolled out
+Hello Microservice 1.0 !
+{
+"message": "Hello Microservice 1.0 !",
+"environment": "local",
+"activeProfiles": [],
+"messageSource": "default in HelloProperties.java"
+}
+404
+</pre>
+
+Creating ConfigMaps from literal
+```
+oc create configmap hello-env \
+--from-literal=HELLO_MESSAGE="Hello from a ConfigMap env var" \
+--from-literal=HELLO_ENVIRONMENT=training
+```
+
+From an environment variable
+```
+cat > team.env <<'EOF'
+NAME=payments
+SUPPORT_EMAIL=payments-team@example.com
+EOF
+oc create configmap hello-team --from-env-file=team.env
+```
+
+From files
+```
+echo "Welcome to hello-microservice, version 1" > welcome.txt
+printf 'feature.new-checkout=false\nfeature.dark-mode=true\n' > flags.properties
+oc create configmap hello-files --from-file=welcome.txt --from-file=flags.properties
+```
+
+From Day4/ConfigMaps-hello-microservice-code/openshift
+```
+oc apply -f hello-limits.yaml
+
+#Inspect
+oc get configmaps
+oc get configmap hello-env -o yaml | grep -A3 '^data'
+oc extract configmap/hello-files --to=-
+
+# Try to change immutable
+oc patch configmap hello-limits --type=merge -p '{"data":{"MAX_ITEMS":"100"}}'
+```
+
+Expected output
+<pre>
+NAME
+hello-envDATA
+2AGE
+48s
+hello-files
+hello-limits
+hello-team
+kube-root-ca.crt
+openshift-service-ca.crt2
+2
+2
+1
+121s
+6s
+35s
+9m
+9m
+data:
+HELLO_ENVIRONMENT: training
+HELLO_MESSAGE: Hello from a ConfigMap env var
+# flags.properties
+feature.new-checkout=false
+feature.dark-mode=true
+# welcome.txt
+Welcome to hello-microservice, version 1
+The ConfigMap "hello-limits" is invalid: data: Forbidden: field is immutable when `immutable` is set
+</pre>
+
+Note
+<pre>
+- Two ConfigMaps you did not create
+- OpenShift puts kube-root-ca.crt and openshift-service-ca.crt in every project
+- Pods use them to trust the API server and the service CA, so leave them alone
+</pre>
+
+#### ConfigMaps as environment variables
+```
+oc set env deploy/hello-microservice --from=configmap/hello-env
+oc set env deploy/hello-microservice --list
+oc rollout status deploy/hello-microservice
+curl -s http://$HOST/config | jq
+```
+
+Add hello-team with a prefix, so its generic key NAME cannot clash with anything else
+```
+oc set env deploy/hello-microservice --from=configmap/hello-team --prefix=TEAM_
+oc rollout status deploy/hello-microservice
+oc exec deploy/hello-microservice -- env | grep -E '^(HELLO|TEAM)_'
+```
+
+Change the configmap and look at the app
+```
+oc patch configmap hello-env --type=merge \
+-p '{"data":{"HELLO_MESSAGE":"Changed in the ConfigMap"}}'
+sleep 90; curl -s http://$HOST/; echo
+oc exec deploy/hello-microservice -- printenv HELLO_MESSAGE
+```
+
+Restart the pods so they read the variables again
+```
+oc rollout restart deploy/hello-microservice
+oc rollout status deploy/hello-microservice
+curl -s http://$HOST/; echo
+```
+
+Remove all four variables
+```
+oc set env deploy/hello-microservice \
+HELLO_MESSAGE- HELLO_ENVIRONMENT- TEAM_NAME- TEAM_SUPPORT_EMAIL-
+```
+
+Expected output
+<pre>
+deployment.apps/hello-microservice updated
+# deployments/hello-microservice, container hello-microservice
+# HELLO_ENVIRONMENT from configmap hello-env, key HELLO_ENVIRONMENT
+# HELLO_MESSAGE from configmap hello-env, key HELLO_MESSAGE
+{
+"message": "Hello from a ConfigMap env var",
+"environment": "training",
+"activeProfiles": [],
+"messageSource": "systemEnvironment"
+}
+HELLO_ENVIRONMENT=training
+HELLO_MESSAGE=Hello from a ConfigMap env var
+TEAM_NAME=payments
+TEAM_SUPPORT_EMAIL=payments-team@example.com
+configmap/hello-env patched
+Hello from a ConfigMap env var
+Hello from a ConfigMap env var
+deployment.apps/hello-microservice restarted
+Changed in the ConfigMap
+</pre>
+
+#### ConfigMaps as mounted files
+```
+oc rollout pause deploy/hello-microservice
+oc set volume deploy/hello-microservice --add --name=hello-files \
+--type=configmap --configmap-name=hello-files --mount-path=/etc/hello
+oc set volume deploy/hello-microservice --add --name=welcome-subpath \
+--type=configmap --configmap-name=hello-files \
+--sub-path=welcome.txt --mount-path=/opt/app-welcome.txt
+oc rollout resume deploy/hello-microservice
+oc rollout status deploy/hello-microservice
+```
