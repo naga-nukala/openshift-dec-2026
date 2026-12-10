@@ -1,0 +1,41 @@
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: hello-microservice
+  labels:
+    app: hello-microservice
+spec:
+  runPolicy: Serial
+  source:
+    type: Git
+    git:
+      uri: https://github.com/tektutor/spring-ms.git
+      ref: master
+  strategy:
+    type: Source
+    sourceStrategy:
+      from:
+        kind: ImageStreamTag
+        name: openjdk-21:latest
+  output:
+    to:
+      kind: ImageStreamTag
+      name: hello-microservice:latest
+  resources:
+    limits:
+      memory: 2Gi
+  successfulBuildsHistoryLimit: 10
+  failedBuildsHistoryLimit: 5
+  triggers:
+  - type: ConfigChange
+  - type: ImageChange
+    imageChange: {}
+  - type: GitHub
+    github:
+      secretReference:
+        name: hello-github-webhook
+  - type: Generic
+    generic:
+      secretReference:
+        name: hello-generic-webhook
+      allowEnv: true

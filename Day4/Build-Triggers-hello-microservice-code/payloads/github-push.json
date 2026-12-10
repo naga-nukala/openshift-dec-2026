@@ -1,0 +1,9 @@
+{
+  "ref": "refs/heads/master",
+  "head_commit": {
+    "id": "$NEW_SHA",
+    "message": "Push event sent with curl",
+    "author":    { "name": "jegan", "email": "jegan@example.com" },
+    "committer": { "name": "jegan", "email": "jegan@example.com" }
+  }
+}

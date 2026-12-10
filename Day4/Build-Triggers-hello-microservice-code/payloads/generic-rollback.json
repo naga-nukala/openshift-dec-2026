@@ -1,0 +1,13 @@
+{
+  "git": {
+    "uri": "https://github.com/tektutor/spring-ms.git",
+    "ref": "master",
+    "commit": "$OLD_SHA",
+    "author":    { "name": "CI Bot", "email": "ci@example.com" },
+    "committer": { "name": "CI Bot", "email": "ci@example.com" },
+    "message": "Roll back to the previous commit"
+  },
+  "env": [
+    { "name": "BUILD_REASON", "value": "rollback" }
+  ]
+}
