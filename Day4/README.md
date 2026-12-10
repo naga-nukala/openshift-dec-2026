@@ -1614,7 +1614,7 @@ cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
 ```
 
 ```
-oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc login -u kubeadmin --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
 oc new-project jegan
 cd ~/spring-ms
 oc new-build --name=hello-microservice --binary=true \
@@ -1884,3 +1884,282 @@ oc -n cert-manager-operator delete csv \
 oc delete project cert-manager-operator cert-manager
 ```
 
+## Lab - Probes and Health Checks
+
+Note
+<pre>
+- Replace jegan with your Linux user everywhere
+- Lab files: ~/openshift-dec-2026/Day4/Probes-Health-Checks-hello-microservice-code
+- No ADMIN setup: everything runs in your own project
+- The app has classroom switches (never ship them):
+  POST /probe/liveness/break     liveness goes DOWN
+  POST /probe/readiness/off|on   readiness goes DOWN or UP
+  POST /probe/downstream/down|up a fake dependency goes DOWN or UP
+  GET  /slow?seconds=10          a request that takes 10 seconds
+  HELLO_STARTUP_DELAY=60s        the app takes 60 seconds to start
+</pre>
+
+## Lab steps
+
+#### Prepare - build and deploy the app
+Fresh clone, then copy in the solution: the switches above and the health groups in application.yaml
+```
+rm -rf ~/spring-ms
+git clone https://github.com/tektutor/spring-ms.git ~/spring-ms
+cd ~/openshift-dec-2026/Day4/Probes-Health-Checks-hello-microservice-code/solution
+cp pom.xml ~/spring-ms/
+cp src/main/java/com/example/springboot/*.java ~/spring-ms/src/main/java/com/example/springboot/
+mkdir -p ~/spring-ms/src/main/resources
+cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
+```
+
+```
+oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc new-project jegan
+cd ~/spring-ms
+oc new-build --name=hello-microservice --binary=true \
+    registry.access.redhat.com/ubi9/openjdk-21:latest
+until oc get istag openjdk-21:latest >/dev/null 2>&1; do sleep 3; done
+oc start-build hello-microservice --from-dir=. --follow
+oc new-app --image-stream=hello-microservice:latest --name=hello-microservice
+oc rollout status deploy/hello-microservice
+oc get pods -l deployment=hello-microservice
+```
+
+Expected output
+<pre>
+...
+Push successful
+...
+deployment "hello-microservice" successfully rolled out
+NAME                                  READY   STATUS    RESTARTS   AGE
+hello-microservice-7d9c6b5f4b-x2kqp   1/1     Running   0          20s
+</pre>
+
+Note
+<pre>
+No probes yet: the pod is Ready the moment the container starts, even before Spring Boot is up
+</pre>
+
+#### 1. Liveness Probe
+Liveness answers "is the app still alive?". If it fails 3 times, the kubelet restarts the container
+```
+oc set probe deploy/hello-microservice --liveness \
+    --get-url=http://:8081/actuator/health/liveness \
+    --initial-delay-seconds=30 --period-seconds=5 --failure-threshold=3
+oc rollout status deploy/hello-microservice
+oc exec deploy/hello-microservice -- curl -s -X POST localhost:8080/probe/liveness/break; echo
+sleep 30
+oc get pods -l deployment=hello-microservice
+```
+
+Expected output
+<pre>
+deployment "hello-microservice" successfully rolled out
+{"pod":"hello-microservice-5f8d7c9b6-q7wzt","liveness":"BROKEN","readiness":"ACCEPTING_TRAFFIC",...}
+NAME                                 READY   STATUS    RESTARTS      AGE
+hello-microservice-5f8d7c9b6-q7wzt   1/1     Running   1 (8s ago)    1m
+</pre>
+
+Note
+<pre>
+Same pod name, RESTARTS 1: liveness restarts the container, it does not replace the pod
+</pre>
+
+#### 2. Readiness Probe
+Readiness answers "may this pod get traffic?". If it fails, the pod leaves the Service. Nothing restarts
+```
+oc set probe deploy/hello-microservice --readiness \
+    --get-url=http://:8081/actuator/health/readiness --period-seconds=5 --failure-threshold=2
+oc rollout status deploy/hello-microservice
+oc exec deploy/hello-microservice -- curl -s -X POST localhost:8080/probe/readiness/off; echo
+sleep 15
+oc get pods -l deployment=hello-microservice
+oc get endpointslice -l kubernetes.io/service-name=hello-microservice -o json \
+    | jq -c '[.items[].endpoints[] | {ip: .addresses[0], ready: .conditions.ready}]'
+```
+
+Turn it back on
+```
+oc exec deploy/hello-microservice -- curl -s -X POST localhost:8080/probe/readiness/on; echo
+sleep 15
+oc get pods -l deployment=hello-microservice
+```
+
+Expected output
+<pre>
+NAME                                 READY   STATUS    RESTARTS   AGE
+hello-microservice-6b7f9d8c5-m4k2s   0/1     Running   0          1m
+[{"ip":"10.128.2.41","ready":false}]
+...
+NAME                                 READY   STATUS    RESTARTS   AGE
+hello-microservice-6b7f9d8c5-m4k2s   1/1     Running   0          1m
+</pre>
+
+#### 3. Startup Probe
+A slow app needs time to start, but liveness should stay quick afterwards. A startup probe holds back the other probes until it passes once.
+Add it first (up to 10 x 12 = 120 seconds), then make the app take 60 seconds to start
+```
+oc set probe deploy/hello-microservice --liveness --initial-delay-seconds=0
+oc set probe deploy/hello-microservice --startup \
+    --get-url=http://:8081/actuator/health/liveness --period-seconds=10 --failure-threshold=12
+oc set env deploy/hello-microservice HELLO_STARTUP_DELAY=60s
+oc rollout status deploy/hello-microservice --timeout=5m
+oc get pods -l deployment=hello-microservice
+```
+
+Remove the delay, keep the startup probe
+```
+oc set env deploy/hello-microservice HELLO_STARTUP_DELAY-
+oc rollout status deploy/hello-microservice
+```
+
+Expected output
+<pre>
+Waiting for deployment "hello-microservice" rollout to finish: 1 old replicas are pending termination...
+deployment "hello-microservice" successfully rolled out
+NAME                                 READY   STATUS    RESTARTS   AGE
+hello-microservice-8c5d7f6b9-t9wq2   1/1     Running   0          75s
+</pre>
+
+Note
+<pre>
+- RESTARTS 0. Without the startup probe, liveness would kill the pod after 15 seconds, again and again
+- liveness no longer needs --initial-delay-seconds: the startup probe does that job
+</pre>
+
+#### 4. HTTP, TCP and Exec Probes
+A probe can call a URL (HTTP), open a port (TCP) or run a command in the container (exec). Make startup TCP and readiness exec
+```
+oc set probe deploy/hello-microservice --startup --open-tcp=8080 \
+    --period-seconds=10 --failure-threshold=12
+oc set probe deploy/hello-microservice --readiness --period-seconds=5 --failure-threshold=2 \
+    -- curl -sf localhost:8081/actuator/health/readiness
+oc rollout status deploy/hello-microservice
+oc get deploy hello-microservice -o json | jq -c '.spec.template.spec.containers[0]
+    | {startup: .startupProbe.tcpSocket, readiness: .readinessProbe.exec.command,
+       liveness: .livenessProbe.httpGet.path}'
+```
+
+Expected output
+<pre>
+deployment "hello-microservice" successfully rolled out
+{"startup":{"port":8080},"readiness":["curl","-sf","localhost:8081/actuator/health/readiness"],"liveness":"/actuator/health/liveness"}
+</pre>
+
+Note
+<pre>
+- HTTP : best for Spring Boot. The app says itself whether it is healthy
+- TCP  : only checks that the port is open. Good for startup, weak for liveness
+- exec : runs a command every period. Costs CPU, use it when there is no HTTP endpoint
+</pre>
+
+#### 5. Spring Boot Actuator Health Groups
+A health group picks which checks count. Readiness includes the fake dependency "downstream", liveness does not
+```
+grep -A7 '      group:' ~/spring-ms/src/main/resources/application.yaml
+```
+
+Take the dependency down: readiness goes DOWN, liveness stays UP
+```
+oc exec deploy/hello-microservice -- curl -s -X POST localhost:8080/probe/downstream/down; echo
+oc exec deploy/hello-microservice -- curl -s localhost:8081/actuator/health/readiness \
+    | jq -c '{status, downstream: .components.downstream.status}'
+oc exec deploy/hello-microservice -- curl -s localhost:8081/actuator/health/liveness \
+    | jq -c '{status}'
+sleep 15
+oc get pods -l deployment=hello-microservice
+oc exec deploy/hello-microservice -- curl -s -X POST localhost:8080/probe/downstream/up; echo
+```
+
+Expected output
+<pre>
+      group:
+        readiness:
+          include: readinessState,downstream
+        liveness:
+          include: livenessState
+        dependencies:
+          include: downstream,diskSpace
+          show-details: always
+...
+{"status":"DOWN","downstream":"DOWN"}
+{"status":"UP"}
+NAME                                 READY   STATUS    RESTARTS   AGE
+hello-microservice-7b8c9d6f5-h3n8v   0/1     Running   0          2m
+</pre>
+
+Note
+<pre>
+Never put a dependency in liveness: a database outage would restart every pod and fix nothing
+</pre>
+
+#### 6. Graceful Shutdown
+server.shutdown: graceful lets running requests finish after SIGTERM (up to 20 seconds here).
+Start a 10-second request, delete the pod 2 seconds later, and watch the request still finish
+```
+POD=$(oc get pods -l deployment=hello-microservice -o name)
+oc exec $POD -- curl -s "localhost:8080/slow?seconds=10" &
+sleep 2
+oc delete $POD --wait=false
+wait
+oc get pods -l deployment=hello-microservice
+```
+
+Expected output
+<pre>
+pod "hello-microservice-7b8c9d6f5-h3n8v" deleted
+Finished 10 s request on hello-microservice-7b8c9d6f5-h3n8v, started 2026-12-10T10:15:02Z
+NAME                                 READY   STATUS    RESTARTS   AGE
+hello-microservice-7b8c9d6f5-p6t2r   1/1     Running   0          40s
+</pre>
+
+Note
+<pre>
+- On SIGTERM Spring Boot sets readiness to OUT_OF_SERVICE, stops taking new requests and finishes the open ones
+- Keep spring.lifecycle.timeout-per-shutdown-phase (20s) below terminationGracePeriodSeconds (30s)
+- The new pod was started by the Deployment as soon as the old one began terminating
+</pre>
+
+#### 7. Adding Health Checks from the Web Console
+Remove every probe, so the console starts from nothing
+```
+oc set probe deploy/hello-microservice --remove --liveness --readiness --startup
+oc rollout status deploy/hello-microservice
+```
+
+In the web console https://console-openshift-console.apps.ocp4.palmeto.org
+<pre>
+1. Select project jegan
+2. Workloads > Deployments > hello-microservice > Actions > Add Health Checks
+3. Click Add Readiness probe and fill in:
+     Type     HTTP GET
+     Path     /actuator/health/readiness
+     Port     8081
+     Period   5
+4. Click the check mark under the form, then Add
+</pre>
+
+Check what the console wrote
+```
+oc rollout status deploy/hello-microservice
+oc get deploy hello-microservice -o json \
+    | jq -c '.spec.template.spec.containers[0].readinessProbe'
+```
+
+Expected output
+<pre>
+deployment "hello-microservice" successfully rolled out
+{"httpGet":{"path":"/actuator/health/readiness","port":8081,"scheme":"HTTP"},"timeoutSeconds":1,"periodSeconds":5,"successThreshold":1,"failureThreshold":3}
+</pre>
+
+Note
+<pre>
+The console writes the same probe as oc set probe. Topology also offers "Add health checks" when you click the node
+</pre>
+
+#### Clean up
+```
+oc delete project jegan
+while oc get project jegan >/dev/null 2>&1; do sleep 5; done
+```
