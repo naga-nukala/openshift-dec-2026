@@ -260,7 +260,5 @@ oc start-build hello --follow | grep -iE 'mirror|Downloaded from|BUILD'
 
 # Buld once more and compare durations
 oc start-build hello --wait
-oc get builds -l buildconfig=hello \
-  -o custom-columns=NAME:.metadata.name, STATUS:.status.phase,DURATION:.status.duration
-
+oc get builds -l buildconfig=hello
 ```
