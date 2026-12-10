@@ -312,10 +312,128 @@ oc exec deploy/hello-bin -- ls -l /deployments
 ```
 cd ~/openshift-dec-2026
 git pull
-cd Day3/tls-termination
+cd Day3/tls-reencrypt-termination
 
 oc new-project jegan-tls-demo
 oc apply -f deploy.yml
 oc rollout status deploy/tls-demo
 curl -k https://tls-demo-jegan-tls-demo.apps.ocp4.palmeto.org
 ```
+
+## Lab - TLS Passthrough termination
+```
+cd ~/openshift-dec-2026
+git pull
+cd Day3/tls-passthrough
+
+oc new-project passthrough-demo
+
+DOMAIN=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
+HOST=passthrough-demo.$DOMAIN
+echo $HOST        # passthrough-demo.apps.ocp4.palmeto.org
+
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+  -keyout tls.key -out tls.crt \
+  -subj "/CN=$HOST" \
+  -addext "subjectAltName=DNS:$HOST"
+
+oc create secret tls passthrough-demo-cert --cert=tls.crt --key=tls.key
+```
+
+Run this by copy/paste on your terminal
+```
+cat <<EOF | oc apply -f -
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: passthrough-demo-nginx
+data:
+  tls.conf: |
+    server {
+      listen 8443 ssl;
+      server_name _;
+      ssl_certificate     /etc/tls/tls.crt;
+      ssl_certificate_key /etc/tls/tls.key;
+      location / {
+        default_type text/plain;
+        return 200 "Hello from passthrough-demo: TLS ends in the pod\n";
+      }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: passthrough-demo
+spec:
+  selector:
+    app: passthrough-demo
+  ports:
+    - name: https
+      port: 8443
+      targetPort: 8443
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: passthrough-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: passthrough-demo
+  template:
+    metadata:
+      labels:
+        app: passthrough-demo
+    spec:
+      containers:
+        - name: nginx
+          image: registry.access.redhat.com/ubi9/nginx-124
+          command: ["nginx", "-g", "daemon off;"]
+          ports:
+            - containerPort: 8443
+          volumeMounts:
+            - name: conf
+              mountPath: /opt/app-root/etc/nginx.d
+            - name: tls
+              mountPath: /etc/tls
+              readOnly: true
+      volumes:
+        - name: conf
+          configMap:
+            name: passthrough-demo-nginx
+        - name: tls
+          secret:
+            secretName: passthrough-demo-cert
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: passthrough-demo
+spec:
+  host: $HOST
+  to:
+    kind: Service
+    name: passthrough-demo
+  port:
+    targetPort: https
+  tls:
+    termination: passthrough
+    insecureEdgeTerminationPolicy: Redirect
+EOF
+
+oc rollout status deploy/passthrough-demo
+```
+
+Test it
+```
+curl --cacert tls.crt https://$HOST
+
+# Prove that the certificate comes from the pod and not from the router
+openssl s_client -connect $HOST:443 -servername $HOST </dev/null 2>/dev/null \
+  | openssl x509 -noout -subject -issuer
+```
+
+# Test Http redirect - should see 302
+curl -sI http://$HOST | head -3 
+
