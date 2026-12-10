@@ -1067,7 +1067,7 @@ cp src/main/resources/application.yaml ~/spring-ms/src/main/resources/
 
 Log in, create the project, build and deploy. oc login asks for your password
 ```
-oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc login -u kubeadmin -p M5wF7-CwiWW-Xuofx-eWA5p --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
 oc delete project jegan --ignore-not-found
 while oc get project jegan >/dev/null 2>&1; do sleep 5; done
 oc new-project jegan
@@ -1566,3 +1566,321 @@ Note
 - Delete the CSVs the last command lists: oc -n NAMESPACE delete csv NAME
 - If a project stays in Terminating, use the finalizer command in the Troubleshooting lab
 </pre>
+
+## Lab - Using Certificates in Applications
+
+Note
+<pre>
+- Replace jegan with your Linux user everywhere
+- Lab files: ~/openshift-dec-2026/Day4/Certificates-TLS-hello-microservice-code
+- ADMIN sections need cluster-admin and run once per cluster. Trainees skip them
+- The app has two endpoints:
+  /tls  shows the TLS details of the request it received
+  /call calls HELLO_DOWNSTREAM_URL using the SSL bundle in HELLO_DOWNSTREAM_SSL_BUNDLE
+</pre>
+
+## ADMIN - trainer setup, once per cluster
+
+#### ADMIN - install the cert-manager Operator
+```
+oc login -u kubeadmin --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+cd ~/openshift-dec-2026/Day4/Certificates-TLS-hello-microservice-code/openshift
+oc create namespace cert-manager-operator
+oc apply -f admin/cert-manager-operator.yaml
+until oc -n cert-manager-operator get csv 2>/dev/null | grep -q Succeeded; do sleep 10; done
+until oc -n cert-manager get deploy cert-manager-webhook >/dev/null 2>&1; do sleep 5; done
+oc -n cert-manager wait --for=condition=Available deploy --all --timeout=300s
+```
+
+Expected output
+<pre>
+deployment.apps/cert-manager condition met
+deployment.apps/cert-manager-cainjector condition met
+deployment.apps/cert-manager-webhook condition met
+</pre>
+
+## Lab steps
+
+#### Prepare - build the app
+Fresh clone, then copy in the solution: /tls, /call and the SSL bundle profiles
+```
+rm -rf ~/spring-ms
+git clone https://github.com/tektutor/spring-ms.git ~/spring-ms
+cd ~/openshift-dec-2026/Day4/Certificates-TLS-hello-microservice-code/solution
+cp pom.xml ~/spring-ms/
+cp src/main/java/com/example/springboot/*.java ~/spring-ms/src/main/java/com/example/springboot/
+mkdir -p ~/spring-ms/src/main/resources
+cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
+```
+
+```
+oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc new-project jegan
+cd ~/spring-ms
+oc new-build --name=hello-microservice --binary=true \
+    registry.access.redhat.com/ubi9/openjdk-21:latest
+until oc get istag openjdk-21:latest >/dev/null 2>&1; do sleep 3; done
+oc start-build hello-microservice --from-dir=. --follow
+```
+
+Expected output
+<pre>
+...
+Push successful
+</pre>
+
+#### 1. TLS Secrets
+Make a CA and a server certificate for the Service hello-server
+```
+mkdir -p ~/tls-lab && cd ~/tls-lab
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout ca.key -out ca.crt \
+    -subj "/CN=Lab CA" -addext "basicConstraints=critical,CA:TRUE"
+openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=hello-server"
+printf "subjectAltName=DNS:hello-server,DNS:localhost\n" > server.ext
+openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 \
+    -extfile server.ext -out server.crt
+```
+
+Store the certificate and key in a TLS Secret. The CA certificate is public: put it in a ConfigMap
+```
+cd ~/tls-lab
+oc create secret tls hello-server-cert --cert=server.crt --key=server.key
+oc create configmap lab-ca --from-file=ca.crt
+oc get secret hello-server-cert
+```
+
+Expected output
+<pre>
+secret/hello-server-cert created
+configmap/lab-ca created
+NAME                TYPE                DATA   AGE
+hello-server-cert   kubernetes.io/tls   2      1s
+</pre>
+
+#### 2. Enabling HTTPS in Spring Boot using SSL Bundles
+The tls profile serves HTTPS on 8443 with the SSL bundle "server", which reads /etc/tls/server/tls.crt and tls.key
+```
+oc create deployment hello-server \
+    --image=image-registry.openshift-image-registry.svc:5000/jegan/hello-microservice:latest
+oc set probe deploy/hello-server --readiness \
+    --get-url=http://:8081/actuator/health/readiness --initial-delay-seconds=5
+oc set volume deploy/hello-server --add --type=secret --secret-name=hello-server-cert \
+    --mount-path=/etc/tls/server
+oc set env deploy/hello-server SPRING_PROFILES_ACTIVE=tls
+oc rollout status deploy/hello-server
+oc create service clusterip hello-server --tcp=8443:8443
+oc exec deploy/hello-server -c hello-microservice -- curl -sk https://localhost:8443/tls; echo
+```
+
+Expected output
+<pre>
+deployment "hello-server" successfully rolled out
+service/hello-server created
+{"secure":true,"protocol":"TLSv1.3","clientCertificate":null,"serverCertificate":{"subject":"CN=hello-server","issuer":"CN=Lab CA",...}}
+</pre>
+
+#### 3. Calling HTTPS and mTLS Services from Spring Boot
+HTTPS: hello-client calls hello-server with the bundle ca-trust, which trusts the CA in /etc/tls/ca
+```
+oc create deployment hello-client \
+    --image=image-registry.openshift-image-registry.svc:5000/jegan/hello-microservice:latest
+oc set probe deploy/hello-client --readiness \
+    --get-url=http://:8081/actuator/health/readiness --initial-delay-seconds=5
+oc set volume deploy/hello-client --add --type=configmap --configmap-name=lab-ca \
+    --mount-path=/etc/tls/ca
+oc set env deploy/hello-client SPRING_PROFILES_ACTIVE=client \
+    HELLO_DOWNSTREAM_URL=https://hello-server:8443/tls HELLO_DOWNSTREAM_SSL_BUNDLE=ca-trust
+oc rollout status deploy/hello-client
+oc exec deploy/hello-client -c hello-microservice -- curl -s localhost:8080/call \
+    | jq -c '{sslBundle, status, error}'
+```
+
+mTLS: make a client certificate for hello-client
+```
+cd ~/tls-lab
+openssl req -newkey rsa:2048 -nodes -keyout client.key -out client.csr -subj "/CN=hello-client"
+openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 \
+    -out client.crt
+oc create secret tls hello-client-cert --cert=client.crt --key=client.key
+```
+
+The mtls profile makes hello-server demand a client certificate. The bundle mtls-client sends hello-client's certificate
+```
+oc set volume deploy/hello-server --add --type=configmap --configmap-name=lab-ca \
+    --mount-path=/etc/tls/ca
+oc set env deploy/hello-server SPRING_PROFILES_ACTIVE=tls,mtls
+oc rollout status deploy/hello-server
+
+oc set volume deploy/hello-client --add --type=secret --secret-name=hello-client-cert \
+    --mount-path=/etc/tls/client
+oc set env deploy/hello-client SPRING_PROFILES_ACTIVE=client,client-cert \
+    HELLO_DOWNSTREAM_SSL_BUNDLE=mtls-client
+oc rollout status deploy/hello-client
+oc exec deploy/hello-client -c hello-microservice -- curl -s localhost:8080/call \
+    | jq -c '{sslBundle, status, client: .response.clientCertificate.subject}'
+```
+
+Expected output
+<pre>
+{"sslBundle":"ca-trust","status":200,"error":null}
+...
+{"sslBundle":"mtls-client","status":200,"client":"CN=hello-client"}
+</pre>
+
+#### 4. Trusting Internal CA Certificates
+Remove the bundle. The JVM then uses its default trust store, which knows public CAs only
+```
+oc set env deploy/hello-client HELLO_DOWNSTREAM_SSL_BUNDLE-
+oc rollout status deploy/hello-client
+oc exec deploy/hello-client -c hello-microservice -- curl -s localhost:8080/call \
+    | jq -c '{sslBundle, status, error}'
+```
+
+Put the bundle back: its truststore holds the internal CA
+```
+oc set env deploy/hello-client HELLO_DOWNSTREAM_SSL_BUNDLE=mtls-client
+oc rollout status deploy/hello-client
+oc exec deploy/hello-client -c hello-microservice -- curl -s localhost:8080/call \
+    | jq -c '{sslBundle, status, error}'
+```
+
+Expected output
+<pre>
+{"sslBundle":"none (JVM default trust store)","status":null,"error":"SunCertPathBuilderException: unable to find valid certification path to requested target"}
+...
+{"sslBundle":"mtls-client","status":200,"error":null}
+</pre>
+
+#### 5. OpenShift Service CA Certificates
+Annotate a Service and OpenShift creates a certificate Secret for it. Wait for the Secret before the Deployment uses it
+```
+oc create service clusterip hello-https --tcp=8443:8443
+oc annotate service hello-https \
+    service.beta.openshift.io/serving-cert-secret-name=hello-https-tls
+until oc get secret hello-https-tls >/dev/null 2>&1; do sleep 3; done
+
+oc create deployment hello-https \
+    --image=image-registry.openshift-image-registry.svc:5000/jegan/hello-microservice:latest
+oc set probe deploy/hello-https --readiness \
+    --get-url=http://:8081/actuator/health/readiness --initial-delay-seconds=5
+oc set volume deploy/hello-https --add --type=secret --secret-name=hello-https-tls \
+    --mount-path=/etc/tls/server
+oc set env deploy/hello-https SPRING_PROFILES_ACTIVE=tls
+oc rollout status deploy/hello-https
+```
+
+Every pod already trusts the service CA through service-ca.crt. No -k needed
+```
+oc exec deploy/hello-https -c hello-microservice -- curl -s \
+    --cacert /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt \
+    https://hello-https.jegan.svc:8443/tls | jq -c .serverCertificate
+```
+
+Expected output
+<pre>
+deployment "hello-https" successfully rolled out
+{"subject":"CN=hello-https.jegan.svc","issuer":"CN=openshift-service-serving-signer@1764950400",...}
+</pre>
+
+Note
+<pre>
+The certificate names hello-https.jegan.svc, not hello-https. Use the full name
+</pre>
+
+#### 6. Re-encrypt Routes with Service CA
+The router ends TLS from the browser, then opens a new TLS connection to the pod. It trusts the service CA by itself
+```
+oc create route reencrypt hello-https --service=hello-https --port=8443
+H=$(oc get route hello-https -o jsonpath='{.spec.host}')
+curl -sk https://$H/tls | jq -c '{secure, server: .serverCertificate.subject}'
+```
+
+Expected output
+<pre>
+route.route.openshift.io/hello-https created
+{"secure":true,"server":"CN=hello-https.jegan.svc"}
+</pre>
+
+Note
+<pre>
+- secure: true means the router to pod hop is encrypted too
+- -k skips the check of the router's own certificate
+</pre>
+
+#### 7. cert-manager Operator
+Create a CA Issuer, then ask it for a certificate. cert-manager writes it to the Secret hello-cm-server-tls
+```
+cd ~/openshift-dec-2026/Day4/Certificates-TLS-hello-microservice-code/openshift
+oc apply -f cert-manager-ca-issuer.yaml
+oc wait --for=condition=Ready issuer/lab-ca --timeout=120s
+oc apply -f cert-manager-certificates.yaml
+oc wait --for=condition=Ready certificate/hello-cm-server --timeout=120s
+```
+
+Run the app with it. The Secret also holds ca.crt, so the pod can check its own certificate
+```
+oc create service clusterip hello-cm --tcp=8443:8443
+oc create deployment hello-cm \
+    --image=image-registry.openshift-image-registry.svc:5000/jegan/hello-microservice:latest
+oc set probe deploy/hello-cm --readiness \
+    --get-url=http://:8081/actuator/health/readiness --initial-delay-seconds=5
+oc set volume deploy/hello-cm --add --type=secret --secret-name=hello-cm-server-tls \
+    --mount-path=/etc/tls/server
+oc set env deploy/hello-cm SPRING_PROFILES_ACTIVE=tls
+oc rollout status deploy/hello-cm
+oc exec deploy/hello-cm -c hello-microservice -- curl -s --cacert /etc/tls/server/ca.crt \
+    https://hello-cm:8443/tls | jq -c .serverCertificate
+```
+
+Expected output
+<pre>
+issuer.cert-manager.io/lab-ca condition met
+certificate.cert-manager.io/hello-cm-server condition met
+...
+deployment "hello-cm" successfully rolled out
+{"subject":"","issuer":"CN=cert-manager Lab CA","serial":"...","notAfter":"..."}
+</pre>
+
+#### 8. Certificate Rotation
+Note the serial, then delete the Secret. cert-manager issues a new certificate and Spring Boot reloads it, with no restart
+```
+oc exec deploy/hello-cm -c hello-microservice -- curl -sk https://localhost:8443/tls \
+    | jq -r .serverCertificate.serial
+oc delete secret hello-cm-server-tls
+until oc get secret hello-cm-server-tls >/dev/null 2>&1; do sleep 3; done
+sleep 120
+oc exec deploy/hello-cm -c hello-microservice -- curl -sk https://localhost:8443/tls \
+    | jq -r .serverCertificate.serial
+oc get pods -l app=hello-cm
+```
+
+Expected output
+<pre>
+6d3f0a91c2b84e57a1f3
+secret "hello-cm-server-tls" deleted
+1b97e4c05f2a6d83c4e9
+NAME                        READY   STATUS    RESTARTS   AGE
+hello-cm-6b9f7d8c4d-p4xzq   1/1     Running   0          5m
+</pre>
+
+Note
+<pre>
+- New serial, RESTARTS 0: the kubelet updated the mounted files and reload-on-update reloaded them
+- cert-manager renews by itself before expiry. Service CA certificates (topic 5) renew the same way
+</pre>
+
+#### Clean up
+```
+oc delete project jegan
+while oc get project jegan >/dev/null 2>&1; do sleep 5; done
+rm -rf ~/tls-lab
+```
+
+#### ADMIN - after the last class, remove cert-manager
+```
+oc -n cert-manager-operator delete subscription openshift-cert-manager-operator
+oc -n cert-manager-operator delete csv \
+    -l operators.coreos.com/openshift-cert-manager-operator.cert-manager-operator
+oc delete project cert-manager-operator cert-manager
+```
+
