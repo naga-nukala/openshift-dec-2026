@@ -171,9 +171,8 @@ rolebinding.rbac.authorization.k8s.io/webhook-access-unauthenticated created
 
 #### GitHub Webhook - simulate GitHub push event
 ```
-NEW_SHA=$(git ls-remote https://github.com/tektutor/spring-ms.git refs/heads/master | cut -
-f1)
-$ cat > github-push.json <<EOF
+NEW_SHA=$(git ls-remote https://github.com/tektutor/spring-ms.git refs/heads/master | cut -f1)
+cat > github-push.json <<EOF
 {
 "ref": "refs/heads/master",
 "head_commit": {
@@ -185,35 +184,76 @@ $ cat > github-push.json <<EOF
 }
 }
 EOF
-
 curl -sk -X POST -H 'X-GitHub-Event: push' -H 'Content-Type: application/json' \
 --data-binary @github-push.json $GH_URL | jq -r '.metadata.name'
-
 oc get builds -w
 
 # After build completes
 oc describe build hello-microservice-5 | grep -E 'Build trigger cause|Commit|Message'
 
+# Pushes to other branches are ignored
+sed 's#refs/heads/master#refs/heads/feature#' github-push.json > github-feature.json
+curl -sk -X POST -H 'X-GitHub-Event: push' -H 'Content-Type: application/json' \
+--data-binary @github-feature.json $GH_URL
+oc get builds | tail -1
+
+# Generic webhook
 curl -sk -X POST $GEN_URL | jq -r '.metadata.name'
 oc describe build hello-microservice-6 | grep 'Build trigger cause'
+
+cat > generic-rollback.json <<EOF
+{
+"git": {
+"uri": "https://github.com/tektutor/spring-ms.git",
+"ref": "master",
+"commit": "$OLD_SHA",
+"author":
+{ "name": "CI Bot", "email": "ci@example.com" },
+"committer": { "name": "CI Bot", "email": "ci@example.com" },
+"message": "Roll back to the previous commit"
+},
+"env": [
+{ "name": "BUILD_REASON", "value": "rollback" }
+]
+}
+EOF
+curl -sk -X POST -H 'Content-Type: application/json' \
+--data-binary @generic-rollback.json $GEN_URL | jq -r '.metadata.name'
+
 oc describe build hello-microservice-7 | grep -E 'Build trigger cause|Commit'
 oc get build hello-microservice-7 -o jsonpath='{.spec.strategy.sourceStrategy.env}' | jq
 ```
+Expected output
+<pre>
+hello-microservice-6
+Build trigger cause:Generic WebHook
+hello-microservice-7
+Build trigger cause:
+Commit:Generic WebHook
+8c7e7aa (Roll back to the previous commit)
+[
+{ "name": "MAVEN_ARGS_APPEND", "value": "-Dmaven.test.skip=true" },
+{ "name": "BUILD_REASON", "value": "rollback" }
+]
+</pre>
+
 
 #### Compare all build causes
 ```
-oc get builds -l buildconfig=hello-microservice \
--o custom-
-columns='NAME:.metadata.name,CAUSE:.spec.triggeredBy[0].message,COMMIT:.spec.revision.git.commi
-t,STATUS:.status.phase'
+COLS='NAME:.metadata.name,CAUSE:.spec.triggeredBy[0].message'
+COLS="$COLS,COMMIT:.spec.revision.git.commit,STATUS:.status.phase"
+oc get builds -l buildconfig=hello-microservice -o custom-columns="$COLS"
 ```
 
 #### Turn off Triggers
 ```
 oc set triggers bc/hello-microservice
-oc patch bc/hello-microservice --type=json -p '[{"op":"add","path":"/spec/triggers/1/imageChange/paused","value":true}]'
+oc patch bc/hello-microservice --type=json -p
+'[{"op":"add","path":"/spec/triggers/1/imageChange/paused","value":true}]'
 
 oc set triggers bc/hello-microservice --from-image=openjdk-21:latest --remove
 oc set triggers bc/hello-microservice --remove-all
 oc delete project jegan
+rm -f triggers-imagestreams.yaml hello-bc.yaml webhook-access.yaml \
+github-*.json generic-rollback.json
 ```
