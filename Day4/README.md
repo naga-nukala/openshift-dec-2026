@@ -168,6 +168,7 @@ rolebinding.rbac.authorization.k8s.io/webhook-access-unauthenticated created
 
 #### GitHub Webhook - simulate GitHub push event
 ```
+cd payloads
 NEW_SHA=$(git ls-remote https://github.com/tektutor/spring-ms.git refs/heads/master | cut -f1)
 cat > github-push.json <<EOF
 {
