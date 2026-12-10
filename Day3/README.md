@@ -209,3 +209,14 @@ oc describe ingress/tektutor
 curl http://tektutor.apps.ocp4.palmeto.org/hello
 curl http://tektutor.apps.ocp4.palmeto.org/nginx
 ```
+
+## Lab - S2I Source strategy
+```
+oc delete project jegan
+oc new-project jegan
+
+oc new-app --name=hello registry.access.redhat.com/ubi8/openjdk-17~https://github.com/tektutor/spring-ms.git --strategy=source
+oc expose svc/hello
+
+oc logs -f bc/hello
+```
