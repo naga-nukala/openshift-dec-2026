@@ -44,7 +44,7 @@ oc new-project jegan
 
 cd ~/openshift-dec-2026
 git pull
-cd Day4/Build-Triggers-hello-microservice-code/
+cd Day4/Build-Triggers-hello-microservice-code/openshift
 oc apply -f triggers-imagestreams.yaml
 oc get istag openjdk-21:latest
 ```
@@ -57,7 +57,7 @@ imagestream.image.openshift.io/hello-microservice created
 
 Apply the build config and observe if build starts
 ```
-cd Day4/Build-Triggers-hello-microservice-code/
+cd Day4/Build-Triggers-hello-microservice-code/openshift
 oc apply -f hello-bc.yaml
 oc get builds
 oc describe build hello-microservice-1 | grep 'Build trigger cause'
@@ -139,14 +139,11 @@ oc patch bc/hello-microservice --type=json -p '[
 
 oc describe bc/hello-microservice | grep -A2 Webhook
 
-BASE=https://api.ocp4.palmeto.org:6443/aapis/build.openshift.io/v1/namespaces/jegan/buildcon
-figs/hello-microservice/webhooks
+BASE=https://api.ocp4.palmeto.org:6443/aapis/build.openshift.io/v1/namespaces/jegan/buildconfigs/hello-microservice/webhooks
 
-GH_SECRET=$(oc get secret hello-github-webhook -o jsonpath='{.data.WebHookSecretKey}' |
-base64 -d)
+GH_SECRET=$(oc get secret hello-github-webhook -o jsonpath='{.data.WebHookSecretKey}' | base64 -d)
 
-GEN_SECRET=$(oc get secret hello-generic-webhook -o jsonpath='{.data.WebHookSecretKey}' |
-base64 -d)
+GEN_SECRET=$(oc get secret hello-generic-webhook -o jsonpath='{.data.WebHookSecretKey}' | base64 -d)
 
 GH_URL=$BASE/$GH_SECRET/github
 
