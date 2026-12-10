@@ -272,7 +272,7 @@ Note
 
 Create a binary buildconfig
 ```
-oc new-build --binary --name=hello-bin --image-stream=java:openjdk-17
+oc new-build --binary --name=hello-bin --image-stream=openjdk-17
 cd ~/spring-ms
 mvn package -DskipTests
 oc start-build hello-bin --from-file=target/spring-hello-1.0.jar --follow
