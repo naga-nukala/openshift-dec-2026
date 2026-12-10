@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hello-limits
+  labels:
+    app: hello-microservice
+immutable: true
+data:
+  MAX_ITEMS: "50"
+  TIMEOUT_SECONDS: "30"

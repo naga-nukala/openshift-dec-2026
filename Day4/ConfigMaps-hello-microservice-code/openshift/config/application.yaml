@@ -1,0 +1,3 @@
+hello:
+  message: "Hello from the external application.yaml"
+  environment: shared

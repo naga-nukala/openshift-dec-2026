@@ -1,0 +1,3 @@
+hello:
+  message: "Hello from PROD"
+  environment: prod
