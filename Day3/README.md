@@ -307,3 +307,15 @@ oc rollout status deploy/hello-bin
 oc exec deploy/hello-bin -- ls -l /deployments
 
 ```
+
+## Lab - TLS Re-encrypt termination
+```
+cd ~/openshift-dec-2026
+git pull
+cd Day3/tls-termination
+
+oc new-project jegan-tls-demo
+oc apply -f deploy.yml
+oc rollout status deploy/tls-demo
+curl -k https://tls-demo-jegan-tls-demo.apps.ocp4.palmeto.org
+```
