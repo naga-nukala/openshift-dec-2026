@@ -1,5 +1,10 @@
 # Day 4
 
+## Lab - Troubleshooting - Project struct in Terminating state
+```
+oc get namespace jegan -o json | jq '.spec.finalizers = []' | oc replace --raw "/api/v1/namespaces/jegan/finalize" -f -
+```
+
 ## Lab - Build Triggers
 Note
 <pre>
