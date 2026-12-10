@@ -1914,7 +1914,7 @@ cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
 ```
 
 ```
-oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc login -u kubeadmin -p M5wF7-CwiWW-Xuofx-eWA5p --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
 oc new-project jegan
 cd ~/spring-ms
 oc new-build --name=hello-microservice --binary=true \
@@ -2189,7 +2189,7 @@ cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
 ```
 
 ```
-oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc login -u kubeadmin -p M5wF7-CwiWW-Xuofx-eWA5p --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
 oc new-project jegan
 cd ~/spring-ms
 oc new-build --name=hello-microservice --binary=true \
