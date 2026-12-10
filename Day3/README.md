@@ -1,5 +1,26 @@
 # Day 3
 
+## Info - Troubleshooting
+
+#### Pod in Pending state
+```
+oc get pods -n jegan | grep Pending
+oc describe pod/<pod-name> -n jegan
+
+# Check of Insufficient CPU/memory, low resource, Not able to find a matching PV, nodes has untolerated taint
+# Check due to your node affinity preference, scheduler has kept your pods in Pending state as
+# there is no nodes meeting your criteria
+```
+
+### Pod in ImagePullBackOff
+```
+# Check if there is no typos in the image name
+# May be the image registry is a private one, you need to provide login credentials via secrets
+# You forgot to give the image tag, hence Openshift is looking for latest tag, while the registry doesn't have a latest tag
+# Could be Network issue
+# In case of Docker hub, may be you reached the rate pull limit
+```
+
 ## Lab - Deploy application into Openshift in declarative style
 ```
 oc delete project jegan
