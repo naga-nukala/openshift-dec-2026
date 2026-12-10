@@ -219,4 +219,6 @@ oc new-app --name=hello registry.access.redhat.com/ubi8/openjdk-17~https://githu
 oc expose svc/hello
 
 oc logs -f bc/hello
+oc get route
+curl http://hello-jegan.apps.ocp4.palmeto.org
 ```
