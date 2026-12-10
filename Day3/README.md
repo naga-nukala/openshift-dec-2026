@@ -248,7 +248,7 @@ oc set env bc/hello \
   MAVEN_MIRROR_URL=http://nexus.nexus.svc.cluster.local:8081/repository/maven-public/ \
   MAVEN_ARGS_APPEND="-Dmaven.test.skip=true"
 
-oc start-build hello --follow | grep -iE 'mirror|Downloaded from|BUID'
+oc start-build hello --follow | grep -iE 'mirror|Downloaded from|BUILD'
 
 # Buld once more and compare durations
 oc start-build hello --wait
