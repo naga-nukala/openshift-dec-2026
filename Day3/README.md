@@ -187,3 +187,25 @@ oc get pods,svc,route
 
 curl http://hello-microservice-jegan.apps.ocp4.palmeto.org
 ```
+
+## Lab - Ingress
+```
+cd ~/openshift-dec-2026
+git pull
+cd Day3/ingress
+oc apply -f hello-deploy.yml
+oc apply -f nginx-deploy.yml
+
+oc apply -f nginx-svc.yml
+oc apply -f hello-svc.yml
+
+oc apply -f ingress.yml
+
+oc describe svc/nginx
+oc describe svc/hello
+
+oc describe ingress/tektutor
+
+curl http://tektutor.apps.ocp4.palmeto.org/hello
+curl http://tektutor.apps.ocp4.palmeto.org/nginx
+```
