@@ -139,7 +139,7 @@ oc patch bc/hello-microservice --type=json -p '[
 
 oc describe bc/hello-microservice | grep -A2 Webhook
 
-BASE=https://api.ocp4.palmeto.org:6443/aapis/build.openshift.io/v1/namespaces/jegan/buildconfigs/hello-microservice/webhooks
+BASE=https://api.ocp4.palmeto.org:6443/apis/build.openshift.io/v1/namespaces/jegan/buildconfigs/hello-microservice/webhooks
 
 GH_SECRET=$(oc get secret hello-github-webhook -o jsonpath='{.data.WebHookSecretKey}' | base64 -d)
 
