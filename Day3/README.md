@@ -322,10 +322,6 @@ curl -k https://tls-demo-jegan-tls-demo.apps.ocp4.palmeto.org
 
 ## Lab - TLS Passthrough termination
 ```
-cd ~/openshift-dec-2026
-git pull
-cd Day3/tls-passthrough
-
 oc new-project passthrough-demo
 
 DOMAIN=$(oc get ingresses.config cluster -o jsonpath='{.spec.domain}')
