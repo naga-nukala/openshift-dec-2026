@@ -272,7 +272,10 @@ Note
 
 Create a binary buildconfig
 ```
-oc new-build --binary --name=hello-bin --image-stream=openjdk-17
+oc project jegan
+oc get imagestream
+
+oc new-build --binary --name=hello-bin --image-stream=openjdk-17:latest
 cd ~/spring-ms
 mvn package -DskipTests
 oc start-build hello-bin --from-file=target/spring-hello-1.0.jar --follow
