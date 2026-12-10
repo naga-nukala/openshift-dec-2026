@@ -222,3 +222,18 @@ oc logs -f bc/hello
 oc get route
 curl http://hello-jegan.apps.ocp4.palmeto.org
 ```
+
+## Demo - Deploying Sonatype nexus to setup as Maven mirror repository
+```
+oc new-project nexus
+oc new-app docker.io/sonatype/nexus3:latest --name=nexus
+oc expose svc/nexus --port=8081
+oc rollout status deploy/nexus
+oc exec deploy/nexus --cat /nexus-data/admin.pasword -n nexus; echo
+
+oc get route
+# http://nexus-nexus.apps.ocp4.palmeto.org/#preview/browse/welcome
+# login credentials
+# username - admin
+# password - admin@123
+```
