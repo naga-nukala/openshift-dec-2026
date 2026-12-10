@@ -332,7 +332,7 @@ Expected output
 #### Build and deploy with S2I
 The build uploads your ~/spring-ms folder. It takes 2 to 4 minutes, mostly Maven downloads.
 ```
-oc login -u jegan https://api.ocp4.palmeto.org:6443
+oc login -u kubeadmin -p 'sv3Je-M2IaS-qLuXw-gIuPU' --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
 oc delete project jegan --ignore-not-found
 while oc get project jegan >/dev/null 2>&1; do sleep 5; done
 oc new-project jegan
@@ -340,6 +340,7 @@ oc new-project jegan
 cd ~/spring-ms
 oc new-build --name=hello-microservice --binary=true \
     registry.access.redhat.com/ubi9/openjdk-21:latest
+until oc get istag openjdk-21:latest >/dev/null 2>&1; do sleep 3; done
 oc start-build hello-microservice --from-dir=. --follow
 oc new-app --image-stream=hello-microservice:latest --name=hello-microservice
 ```
