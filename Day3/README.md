@@ -245,5 +245,14 @@ oc get build hello-1 -o jsonpath='{.status.duration}{"\n"}'
 
 # Point the builder at the mirror and add maven options
 oc set env bc/hello \
-  MAVEN_MIRROR_URL=http://nexus-nexus.apps.ocp4.palmeto.org/#preview/browse/welcome 
+  MAVEN_MIRROR_URL=http://nexus.nexus.svc.cluster.local:8081/repository/maven-public/ \
+  MAVEN_ARGS_APPEND="-Dmaven.test.skip=true"
+
+oc start-build hello --follow | grep -iE 'mirror|Downloaded from|BUID'
+
+# Buld once more and compare durations
+oc start-build hello --wait
+oc get builds -l buildconfig=hello \
+  -o custom-columns=NAME:.metadata.name, STATUS:.status.phase,DURATION:.status.duration
+
 ```
