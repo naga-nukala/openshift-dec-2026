@@ -430,6 +430,6 @@ openssl s_client -connect $HOST:443 -servername $HOST </dev/null 2>/dev/null \
   | openssl x509 -noout -subject -issuer
 ```
 
-# Test Http redirect - should see 302
+#### Test Http redirect - should see 302
 curl -sI http://$HOST | head -3 
 
