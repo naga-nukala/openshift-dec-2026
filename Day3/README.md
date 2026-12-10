@@ -237,3 +237,13 @@ oc get route
 # username - admin
 # password - admin@123
 ```
+
+## Lab - Faster S2I builds with a Maven mirror
+```
+# Observe how long normally a build takes without Maven mirror
+oc get build hello-1 -o jsonpath='{.status.duration}{"\n"}'
+
+# Point the builder at the mirror and add maven options
+oc set env bc/hello \
+  MAVEN_MIRROR_URL=http://nexus-nexus.apps.ocp4.palmeto.org/#preview/browse/welcome 
+```
