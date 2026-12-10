@@ -2983,3 +2983,322 @@ Deleting the project deletes its PVCs. With reclaim policy Delete, the PVs and t
 oc delete project jegan
 while oc get project jegan >/dev/null 2>&1; do sleep 5; done
 ```
+
+## Lab - Sidecar Containers
+
+Note
+<pre>
+- Replace jegan with your Linux user everywhere
+- Lab files: ~/openshift-dec-2026/Day4/Sidecar-Containers-hello-microservice-code
+- No ADMIN setup: everything runs in your own project
+- Native sidecars (Step 3) need Kubernetes 1.29 or later (OpenShift 4.16 or later)
+- The app is the one from the Volumes lab, unchanged. YAML files are in openshift/,
+  SQL files in migrations/
+</pre>
+
+## Lab steps
+
+#### Prepare - build and deploy the app
+Fresh clone, then copy in the solution (the app from the Volumes lab)
+```
+rm -rf ~/spring-ms
+git clone https://github.com/tektutor/spring-ms.git ~/spring-ms
+cd ~/openshift-dec-2026/Day4/Sidecar-Containers-hello-microservice-code/solution
+cp pom.xml ~/spring-ms/
+cp src/main/java/com/example/springboot/*.java ~/spring-ms/src/main/java/com/example/springboot/
+mkdir -p ~/spring-ms/src/main/resources
+cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
+```
+
+```
+oc login -u kubeadmin --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc new-project jegan
+cd ~/spring-ms
+oc new-build --name=hello-microservice --binary=true \
+    registry.access.redhat.com/ubi9/openjdk-21:latest
+until oc get istag openjdk-21:latest >/dev/null 2>&1; do sleep 3; done
+oc start-build hello-microservice --from-dir=. --follow
+oc new-app --image-stream=hello-microservice:latest --name=hello-microservice
+oc rollout status deploy/hello-microservice
+```
+
+Check the cluster version. Step 3 needs Kubernetes 1.29 or later
+```
+oc version
+```
+
+Expected output
+<pre>
+...
+Push successful
+...
+deployment "hello-microservice" successfully rolled out
+Client Version: 4.x.y
+Kubernetes Version: v1.36.6
+...
+</pre>
+
+#### 1. Multi-container Pod Patterns
+A pod can run more than one container. They share the pod's network (localhost) and can share volumes.
+Run the app and a client container in one pod. The client calls the app on localhost:8080
+```
+oc set image-lookup hello-microservice
+cd ~/openshift-dec-2026/Day4/Sidecar-Containers-hello-microservice-code
+oc apply -f openshift/two-containers-pod.yaml
+oc wait --for=condition=Ready pod/two-containers --timeout=120s
+oc get pod two-containers
+sleep 15
+oc logs two-containers -c client --tail=2
+oc exec two-containers -c app -- cat /etc/hostname
+oc exec two-containers -c client -- cat /etc/hostname
+oc delete pod two-containers
+```
+
+Expected output
+<pre>
+imagestream.image.openshift.io/hello-microservice image lookup updated
+pod/two-containers created
+pod/two-containers condition met
+NAME             READY   STATUS    RESTARTS   AGE
+two-containers   2/2     Running   0          12s
+10:20:25 Hello Microservice 1.0 !
+10:20:30 Hello Microservice 1.0 !
+two-containers
+two-containers
+pod "two-containers" deleted
+</pre>
+
+Note
+<pre>
+- READY 2/2: two containers, one pod, one IP address, one hostname
+- oc set image-lookup lets a plain Pod use the image stream name hello-microservice:latest
+- The common patterns:
+  Sidecar          adds a feature next to the app     log shipper, Vault Agent (Secrets lab)
+  Ambassador       proxies the app's outbound calls   local proxy to a remote API
+  Adapter          converts the app's output          legacy log lines to JSON
+  Init container   runs once, before the app          wait for a database, Flyway (Steps 4, 5)
+</pre>
+
+#### 2. Sidecar Containers
+A classic sidecar is a second entry under containers. Turn on the Tomcat access log in /logs, a shared emptyDir,
+and add a sidecar access-log that prints the file
+```
+oc set env deploy/hello-microservice SERVER_TOMCAT_ACCESSLOG_ENABLED=true \
+    SERVER_TOMCAT_ACCESSLOG_DIRECTORY=/logs SERVER_TOMCAT_ACCESSLOG_ROTATE=false \
+    SERVER_TOMCAT_ACCESSLOG_BUFFERED=false
+oc patch deploy/hello-microservice --patch-file=openshift/patch-classic-sidecar.yaml
+oc rollout status deploy/hello-microservice
+oc get pods -l deployment=hello-microservice
+oc exec deploy/hello-microservice -c hello-microservice -- curl -s localhost:8080/; echo
+oc logs deploy/hello-microservice -c access-log --tail=1
+```
+
+Expected output
+<pre>
+deployment.apps/hello-microservice updated
+deployment.apps/hello-microservice patched
+deployment "hello-microservice" successfully rolled out
+NAME                                  READY   STATUS    RESTARTS   AGE
+hello-microservice-6c9b7d8f5-p4x2n    2/2     Running   0          20s
+Hello Microservice 1.0 !
+127.0.0.1 - - [10/Dec/2026:10:25:41 +0000] "GET / HTTP/1.1" 200 24
+</pre>
+
+Note
+<pre>
+- The app writes the file, the sidecar ships it. The app needs no logging code for this
+- A classic sidecar has no start order: it may start before or after the app.
+  tail -F waits until the file appears
+- With two containers, oc exec and oc logs need -c to pick one
+</pre>
+
+#### 3. Native Sidecar Containers
+A native sidecar is an init container with restartPolicy: Always.
+It starts before the app, keeps running next to it, and stops after it.
+Move access-log from containers to initContainers
+```
+oc patch deploy/hello-microservice --patch-file=openshift/patch-native-sidecar.yaml
+oc rollout status deploy/hello-microservice
+oc get deploy hello-microservice \
+    -o jsonpath='{.spec.template.spec.initContainers[*].name}{"\n"}'
+POD=$(oc get pods -l deployment=hello-microservice \
+    --sort-by=.metadata.creationTimestamp -o name | tail -1)
+oc get $POD -o json | jq -r '.status | (.initContainerStatuses[], .containerStatuses[])
+    | "\(.name) started \(.state.running.startedAt)"'
+oc get pods -l deployment=hello-microservice
+```
+
+Expected output
+<pre>
+deployment.apps/hello-microservice patched
+deployment "hello-microservice" successfully rolled out
+access-log
+access-log started 2026-12-10T10:28:02Z
+hello-microservice started 2026-12-10T10:28:03Z
+NAME                                  READY   STATUS    RESTARTS   AGE
+hello-microservice-7f6b8c4d9-k5m3q    2/2     Running   0          30s
+</pre>
+
+The difference shows best in a Job. Run the same Job twice: the main container works for 10 seconds,
+the helper runs forever. One Job has a classic sidecar, the other a native one
+```
+oc apply -f openshift/job-classic-sidecar.yaml -f openshift/job-native-sidecar.yaml
+sleep 45
+oc get jobs
+oc get pods -l job-name
+oc delete job report-classic report-native
+```
+
+Expected output
+<pre>
+job.batch/report-classic created
+job.batch/report-native created
+NAME             STATUS     COMPLETIONS   DURATION   AGE
+report-classic   Running    0/1           45s        45s
+report-native    Complete   1/1           16s        45s
+NAME                   READY   STATUS      RESTARTS   AGE
+report-classic-x7k2p   1/2     NotReady    0          45s
+report-native-q9w4m    0/2     Completed   0          45s
+</pre>
+
+Note
+<pre>
+- Classic: the helper never exits, so the pod and the Job never finish
+- Native: Kubernetes stops the helper once the main container is done, and the Job completes
+- The helper traps SIGTERM (trap 'exit 0' TERM) so it stops at once instead of after 30 seconds
+- Native sidecars: beta and on by default in Kubernetes 1.29 (OpenShift 4.16), stable in 1.33.
+  On an older cluster restartPolicy is rejected or ignored
+- A "would violate PodSecurity" warning on apply is harmless: OpenShift adds the settings to the pod
+</pre>
+
+#### 4. Init Containers
+An init container runs to completion before the app starts. Several run one after another, in order.
+Add one that waits for PostgreSQL. There is no database yet, so the new pod waits
+```
+oc patch deploy/hello-microservice --patch-file=openshift/patch-init-wait.yaml
+sleep 20
+oc get pods -l deployment=hello-microservice
+POD=$(oc get pods -l deployment=hello-microservice --field-selector=status.phase=Pending -o name)
+oc logs $POD -c wait-for-postgresql --tail=2
+```
+
+Expected output
+<pre>
+deployment.apps/hello-microservice patched
+NAME                                  READY   STATUS     RESTARTS   AGE
+hello-microservice-5c8d9f7b6-r2t8w    0/2     Init:1/2   0          20s
+hello-microservice-7f6b8c4d9-k5m3q    2/2     Running    0          3m
+waiting for postgresql
+waiting for postgresql
+</pre>
+
+Create the database. The image reads user, password and database name from the Secret hello-db
+```
+oc create secret generic hello-db --from-literal=POSTGRESQL_USER=hello \
+    --from-literal=POSTGRESQL_PASSWORD=Passw0rd-v1 --from-literal=POSTGRESQL_DATABASE=hellodb
+oc new-app quay.io/sclorg/postgresql-16-c9s --name=postgresql
+oc set env deploy/postgresql --from=secret/hello-db
+oc rollout status deploy/postgresql
+oc rollout status deploy/hello-microservice
+oc logs $POD -c wait-for-postgresql --tail=1
+oc get pods
+```
+
+Expected output
+<pre>
+...
+deployment "postgresql" successfully rolled out
+deployment "hello-microservice" successfully rolled out
+postgresql is up
+NAME                                  READY   STATUS    RESTARTS   AGE
+hello-microservice-5c8d9f7b6-r2t8w    2/2     Running   0          2m
+postgresql-6d5f8b7c9-h8v4n            1/1     Running   0          40s
+</pre>
+
+Note
+<pre>
+- Init:1/2 = access-log (the native sidecar) is running, wait-for-postgresql is not done yet
+- The old pod kept serving while the new one waited: a rolling update never removes
+  a working pod for one that is not Ready
+- A failing init container is restarted (Init:CrashLoopBackOff) and the app never starts
+</pre>
+
+#### 5. Running Database Migrations with Init Containers
+Flyway runs the SQL files in migrations/ before the app starts. It records each version in the
+table flyway_schema_history, so a migration runs once. Start with V1
+```
+oc create configmap hello-migrations --from-file=migrations/V1__create_greetings.sql
+oc patch deploy/hello-microservice --patch-file=openshift/patch-init-flyway.yaml
+oc rollout status deploy/hello-microservice --timeout=5m
+oc logs deploy/hello-microservice -c flyway-migrate --tail=1
+oc exec deploy/postgresql -- psql -d hellodb -c 'SELECT * FROM greetings;'
+```
+
+Expected output
+<pre>
+configmap/hello-migrations created
+deployment.apps/hello-microservice patched
+deployment "hello-microservice" successfully rolled out
+Successfully applied 1 migration to schema "public", now at version v1 (execution time 00:00.031s)
+ id |      message
+----+-------------------
+  1 | Hello from Flyway
+(1 row)
+</pre>
+
+Add V2 and restart. Flyway applies only V2
+```
+oc set data configmap/hello-migrations --from-file=migrations/V2__add_language.sql
+oc rollout restart deploy/hello-microservice
+oc rollout status deploy/hello-microservice --timeout=5m
+oc logs deploy/hello-microservice -c flyway-migrate --tail=1
+oc exec deploy/postgresql -- psql -d hellodb -c 'SELECT * FROM greetings;'
+oc exec deploy/postgresql -- psql -d hellodb \
+    -c 'SELECT version, description, success FROM flyway_schema_history;'
+```
+
+Expected output
+<pre>
+configmap/hello-migrations data updated
+deployment.apps/hello-microservice restarted
+deployment "hello-microservice" successfully rolled out
+Successfully applied 1 migration to schema "public", now at version v2 (execution time 00:00.024s)
+ id |      message      | language
+----+-------------------+----------
+  1 | Hello from Flyway | en
+  2 | Hola desde Flyway | es
+(2 rows)
+ version |   description    | success
+---------+------------------+---------
+ 1       | create greetings | t
+ 2       | add language     | t
+(2 rows)
+</pre>
+
+Restart once more: nothing to do
+```
+oc rollout restart deploy/hello-microservice
+oc rollout status deploy/hello-microservice --timeout=5m
+oc logs deploy/hello-microservice -c flyway-migrate --tail=1
+```
+
+Expected output
+<pre>
+Schema "public" is up to date. No migration necessary.
+</pre>
+
+Note
+<pre>
+- Order: access-log (native sidecar), wait-for-postgresql, flyway-migrate, then the app
+- The schema is ready before the app starts, and before any replica gets traffic
+- Never edit a migration that already ran. Add V3__...sql instead
+- Two replicas starting at once is safe: Flyway locks the history table, the second one waits
+- A failing migration leaves the new pod in Init:CrashLoopBackOff; the old pods keep serving.
+  Read it with oc logs POD -c flyway-migrate
+</pre>
+
+#### Clean up
+```
+oc delete project jegan
+while oc get project jegan >/dev/null 2>&1; do sleep 5; done
+```
