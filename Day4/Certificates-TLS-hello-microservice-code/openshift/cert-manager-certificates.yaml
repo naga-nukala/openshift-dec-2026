@@ -1,0 +1,34 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: hello-cm-server
+spec:
+  secretName: hello-cm-server-tls
+  dnsNames:
+  - hello-cm
+  - hello-cm.jegan.svc
+  - hello-cm.jegan.svc.cluster.local
+  usages: [digital signature, server auth]
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: lab-ca
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: hello-cm-client
+spec:
+  secretName: hello-cm-client-tls
+  commonName: hello-cm-client
+  subject:
+    organizations: [jegan]
+  usages: [digital signature, client auth]
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: lab-ca
+    kind: Issuer
