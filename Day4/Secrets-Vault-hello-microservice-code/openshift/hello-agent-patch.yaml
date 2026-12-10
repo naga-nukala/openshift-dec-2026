@@ -1,0 +1,21 @@
+spec:
+  template:
+    metadata:
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "jegan-hello"
+        # OpenShift: let the SCC choose the UID instead of the agent's default 100
+        vault.hashicorp.com/agent-set-security-context: "false"
+        # KV secrets have no lease, so re-read them every 30 seconds
+        vault.hashicorp.com/template-static-secret-render-interval: "30s"
+        vault.hashicorp.com/agent-inject-secret-application.properties: "secret/data/jegan/hello"
+        vault.hashicorp.com/agent-inject-template-application.properties: |
+          {{- with secret "secret/data/jegan/hello" -}}
+          db.username={{ .Data.data.username }}
+          db.password={{ .Data.data.password }}
+          {{- end }}
+        # After each render, ask the app to reload.
+        # "|| true": the app is not up yet at the first render
+        vault.hashicorp.com/agent-inject-command-application.properties: >-
+          wget -qO- --header="Content-Type: application/json" --post-data="{}"
+          http://localhost:8081/actuator/refresh || true

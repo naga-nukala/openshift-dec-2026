@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: hello-api-key
+type: Opaque
+immutable: true
+stringData:
+  api-key: "sk-demo-1234567890"
