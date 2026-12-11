@@ -1273,10 +1273,10 @@ cd ~/openshift-dec-2026/Day5/Grafana-hello-microservice-code
 cat openshift/hello-grafana.yaml
 oc apply -f openshift/hello-grafana.yaml
 S='{.status.stage}/{.status.stageStatus}'
-until [ "$(oc get grafana hello-grafana -o jsonpath="$S")" = complete/success ]; do
-    sleep 5; done
+G=grafanas.grafana.integreatly.org/hello-grafana
+until [ "$(oc get $G -o jsonpath="$S")" = complete/success ]; do sleep 5; done
 oc rollout status deploy/hello-grafana-deployment
-oc get grafana
+oc get grafanas.grafana.integreatly.org
 oc get deploy,svc,route,secret -l app.kubernetes.io/managed-by=grafana-operator
 ```
 
@@ -1339,6 +1339,8 @@ empty Grafana: no data source, no dashboards yet
 Note
 <pre>
 - Keep this terminal: GRAFANA and PASS are used again in Steps 2 to 4
+- Always use the full resource names (grafanas.grafana.integreatly.org and so on): with External
+  Secrets installed (Vault lab), oc get grafana means its Grafana generator, not this Grafana
 - The label dashboards: hello is how the other Grafana objects find this instance: each has
   instanceSelector matchLabels dashboards: hello
 - The operator owns the Deployment: change Grafana through the Grafana object, not with oc edit
@@ -1374,7 +1376,7 @@ query. sed puts your project name in for PROJECT
 cat openshift/hello-datasource.yaml
 sed "s/PROJECT/$(oc project -q)/" openshift/hello-datasource.yaml | oc apply -f -
 sleep 10
-oc get grafanadatasource
+oc get grafanadatasources.grafana.integreatly.org
 curl -sk -u "admin:$PASS" "$GRAFANA/api/datasources/uid/openshift-monitoring/health"
 ```
 
@@ -1464,7 +1466,7 @@ ConfigMap, or inline. Dashboards shared on grafana.com ask for a data source as 
 cat openshift/jvm-dashboard.yaml
 oc apply -f openshift/jvm-dashboard.yaml
 sleep 20
-oc get grafanadashboard
+oc get grafanadashboards.grafana.integreatly.org
 ```
 
 Expected output
@@ -1496,7 +1498,7 @@ jq '{title, inputs: [.__inputs[].name], panels: [.panels[].title]}' \
 oc create configmap spring-boot-http --from-file=dashboards/spring-boot-http.json
 oc apply -f openshift/http-dashboard.yaml
 sleep 20
-oc get grafanadashboard
+oc get grafanadashboards.grafana.integreatly.org
 curl -sk -u "admin:$PASS" "$GRAFANA/api/search?type=dash-db" | jq -r '.[].title'
 ```
 
@@ -1538,8 +1540,9 @@ Note
 - NO MATCHING INSTANCES true: the instanceSelector labels do not match the Grafana object
 - Panels say "Datasource ${DS_PROMETHEUS} was not found": the inputName does not match the
   name in the file's __inputs. Fix the datasources list
-- 3a needs internet from the operator pod. If it fails, oc describe grafanadashboard
-  jvm-micrometer shows the download error. 3b is the offline way
+- 3a needs internet from the operator pod. If it fails,
+  oc describe grafanadashboards.grafana.integreatly.org jvm-micrometer
+  shows the download error. 3b is the offline way
 - grafanaCom takes revision: too, to pin one version. Without it you get the latest
 - Import by hand in the UI also works: Dashboards > New > Import, enter 4701 or upload the file,
   choose the data source. But such a dashboard lives only in the pod's database (Step 1 note)
@@ -1552,8 +1555,10 @@ with the dashboard JSON inline. It references the data source by its uid openshi
 oc apply -f openshift/hello-folder.yaml
 oc apply -f openshift/hello-dashboard.yaml
 sleep 20
-oc get grafanafolder,grafanadashboard
-oc get grafanadashboard hello-microservice -o jsonpath='{.spec.json}' \
+oc get grafanafolders.grafana.integreatly.org
+oc get grafanadashboards.grafana.integreatly.org
+oc get grafanadashboards.grafana.integreatly.org hello-microservice \
+    -o jsonpath='{.spec.json}' \
     | jq -r '.templating.list[].name, (.panels[] | "\(.type)\t\(.title)")'
 ```
 
@@ -1561,12 +1566,12 @@ Expected output
 <pre>
 grafanafolder.grafana.integreatly.org/hello-folder created
 grafanadashboard.grafana.integreatly.org/hello-microservice created
-NAME                                                 NO MATCHING INSTANCES   LAST RESYNC   AGE
-grafanafolder.grafana.integreatly.org/hello-folder                           19s           20s
-NAME                                                       NO MATCHING INSTANCES   LAST RESYNC ...
-grafanadashboard.grafana.integreatly.org/hello-microservice                         18s         ...
-grafanadashboard.grafana.integreatly.org/jvm-micrometer                             2m          ...
-grafanadashboard.grafana.integreatly.org/spring-boot-http                           1m          ...
+NAME           NO MATCHING INSTANCES   LAST RESYNC   AGE
+hello-folder                           19s           20s
+NAME                 NO MATCHING INSTANCES   LAST RESYNC   AGE
+hello-microservice                           18s           20s
+jvm-micrometer                               2m            2m
+spring-boot-http                             1m            1m
 lang
 timeseries      Greetings per second by language
 bargauge        Greetings in the last 15 minutes
@@ -1642,6 +1647,7 @@ kill %1 2>/dev/null
 oc delete project jegan
 while oc get project jegan >/dev/null 2>&1; do sleep 5; done
 ```
+
 
 ## Lab - Logging
 
