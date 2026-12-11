@@ -1914,7 +1914,7 @@ cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
 ```
 
 ```
-oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc login -u kubeadmin -p M5wF7-CwiWW-Xuofx-eWA5p --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
 oc new-project jegan
 cd ~/spring-ms
 oc new-build --name=hello-microservice --binary=true \
@@ -2160,6 +2160,1780 @@ The console writes the same probe as oc set probe. Topology also offers "Add hea
 
 #### Clean up
 ```
+oc delete project jegan
+while oc get project jegan >/dev/null 2>&1; do sleep 5; done
+```
+
+## Lab - Volumes
+
+Note
+<pre>
+- Replace jegan with your Linux user everywhere
+- Lab files: ~/openshift-dec-2026/Day4/Volumes-hello-microservice-code
+- Steps 1 to 8 add volumes to hello-microservice. Steps 9 and 10 use StatefulSets from the openshift/ folder
+- ADMIN parts need cluster-admin. Trainees skip them
+</pre>
+
+## Lab steps
+
+#### Prepare - build and deploy the app
+Fresh clone, then copy in the solution (the app from the Probes lab: /config and /secret)
+```
+rm -rf ~/spring-ms
+git clone https://github.com/tektutor/spring-ms.git ~/spring-ms
+cd ~/openshift-dec-2026/Day4/Volumes-hello-microservice-code/solution
+cp pom.xml ~/spring-ms/
+cp src/main/java/com/example/springboot/*.java ~/spring-ms/src/main/java/com/example/springboot/
+mkdir -p ~/spring-ms/src/main/resources
+cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
+```
+
+```
+oc login -u kubeadmin -p M5wF7-CwiWW-Xuofx-eWA5p --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc new-project jegan
+cd ~/spring-ms
+oc new-build --name=hello-microservice --binary=true \
+    registry.access.redhat.com/ubi9/openjdk-21:latest
+until oc get istag openjdk-21:latest >/dev/null 2>&1; do sleep 3; done
+oc start-build hello-microservice --from-dir=. --follow
+oc new-app --image-stream=hello-microservice:latest --name=hello-microservice
+oc rollout status deploy/hello-microservice
+```
+
+Check that the cluster has a default StorageClass. Steps 5, 9 and 10 need it
+```
+oc get storageclass
+```
+
+Expected output
+<pre>
+...
+Push successful
+...
+deployment "hello-microservice" successfully rolled out
+NAME                     PROVISIONER                    RECLAIMPOLICY   VOLUMEBINDINGMODE      ...
+lvms-vg1 (default)       topolvm.io                     Delete          WaitForFirstConsumer   ...
+</pre>
+
+Note
+<pre>
+- Your names differ. What matters is that one line says (default)
+- No (default)? ADMIN marks one, using a NAME from the list:
+  oc patch storageclass NAME -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+</pre>
+
+#### 1. Volume Types
+A volume is a directory a pod can mount. Its type says where the data comes from. List the types this cluster knows
+```
+oc explain pod.spec.volumes | grep -E '^  [a-zA-Z]+[[:space:]]+<'
+```
+
+Expected output
+<pre>
+  awsElasticBlockStore  <AWSElasticBlockStoreVolumeSource>
+  ...
+  configMap     <ConfigMapVolumeSource>
+  csi   <CSIVolumeSource>
+  downwardAPI   <DownwardAPIVolumeSource>
+  emptyDir      <EmptyDirVolumeSource>
+  ...
+  persistentVolumeClaim <PersistentVolumeClaimVolumeSource>
+  projected     <ProjectedVolumeSource>
+  secret        <SecretVolumeSource>
+  ...
+</pre>
+
+Note
+<pre>
+The ones you use day to day:
+- emptyDir               scratch space, deleted with the pod                  (Step 2)
+- configMap, secret      configuration files and credentials                  (Step 3)
+- persistentVolumeClaim  storage that outlives the pod                        (Steps 4 to 10)
+- hostPath               a node's own disk: blocked for normal users on OpenShift
+</pre>
+
+#### 2. emptyDir
+Add an empty scratch directory, write a file, delete the pod
+```
+oc set volume deploy/hello-microservice --add --name=scratch --type=emptyDir --mount-path=/scratch
+oc rollout status deploy/hello-microservice
+oc exec deploy/hello-microservice -- sh -c 'date > /scratch/hello.txt'
+oc exec deploy/hello-microservice -- cat /scratch/hello.txt
+oc delete pod -l deployment=hello-microservice --wait
+oc wait --for=condition=Ready pod -l deployment=hello-microservice --timeout=120s
+oc exec deploy/hello-microservice -- cat /scratch/hello.txt
+```
+
+Expected output
+<pre>
+deployment.apps/hello-microservice volume updated
+deployment "hello-microservice" successfully rolled out
+Thu Dec 10 10:12:03 UTC 2026
+pod "hello-microservice-6d8f7c9b5-k2xq7" deleted
+pod/hello-microservice-6d8f7c9b5-z8mwd condition met
+cat: /scratch/hello.txt: No such file or directory
+command terminated with exit code 1
+</pre>
+
+Note
+<pre>
+emptyDir lives as long as the pod. It survives a container restart, not a new pod
+</pre>
+
+#### 3. ConfigMap and Secret Volumes
+Each key becomes a file. Spring Boot reads an application.yaml from /config, and db.password from /etc/secrets/db/password
+```
+printf 'hello:\n  message: Hello from a ConfigMap volume\n' > /tmp/application.yaml
+oc create configmap hello-config --from-file=/tmp/application.yaml
+oc create secret generic hello-db \
+    --from-literal=username=hello_app --from-literal=password=Passw0rd-v1
+
+oc set volume deploy/hello-microservice --add --type=configmap --configmap-name=hello-config \
+    --mount-path=/config
+oc set volume deploy/hello-microservice --add --type=secret --secret-name=hello-db \
+    --mount-path=/etc/secrets/db
+oc set env deploy/hello-microservice SPRING_CONFIG_ADDITIONAL_LOCATION=optional:file:/config/
+oc rollout status deploy/hello-microservice
+oc exec deploy/hello-microservice -- ls /config /etc/secrets/db
+oc exec deploy/hello-microservice -- curl -s localhost:8080/config | jq -c '{message}'
+oc exec deploy/hello-microservice -- curl -s localhost:8080/secret | jq -c .
+```
+
+Expected output
+<pre>
+configmap/hello-config created
+secret/hello-db created
+...
+deployment "hello-microservice" successfully rolled out
+/config:
+application.yaml
+
+/etc/secrets/db:
+password
+username
+{"message":"Hello from a ConfigMap volume"}
+{"username":"hello_app","passwordFingerprint":"0ceca767","passwordSource":"Config tree '/etc/secrets'"}
+</pre>
+
+Note
+<pre>
+- passwordFingerprint is the start of the password's SHA-256. The app never shows the password
+- Mounted files follow the ConfigMap or Secret: the kubelet updates them within about a minute
+</pre>
+
+#### 4. Persistent Volume (PV)
+A PV is a piece of real storage: a disk, an NFS share, a Ceph volume. PVs belong to the cluster, not to a project, so trainees cannot list them
+```
+oc auth can-i list persistentvolumes
+```
+
+ADMIN - the trainer shows the PVs of the cluster
+```
+oc get pv -o custom-columns=NAME:.metadata.name,SIZE:.spec.capacity.storage,\
+MODES:.spec.accessModes,RECLAIM:.spec.persistentVolumeReclaimPolicy,\
+STATUS:.status.phase,CLAIM:.spec.claimRef.name,CLASS:.spec.storageClassName
+```
+
+Expected output
+<pre>
+no
+NAME                                       SIZE   MODES             RECLAIM   STATUS   CLAIM            CLASS
+pvc-3f6c2a1e-8d4b-4f1a-9c2e-5b7d0e9a1c44   10Gi   [ReadWriteOnce]   Delete    Bound    prometheus-k8s   lvms-vg1
+</pre>
+
+Note
+<pre>
+- RECLAIM Delete: the storage is wiped when its claim is deleted. Retain keeps it for an admin
+- You never create a PV in this lab: a StorageClass makes one for each claim (Step 6)
+</pre>
+
+#### 5. Persistent Volume Claim (PVC)
+A PVC asks for storage: "1 GiB, one node at a time". oc set volume creates the claim and mounts it.
+Recreate stops the old pod before the new one starts, because only one node can attach this disk at a time
+```
+oc patch deploy/hello-microservice \
+    -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+oc set volume deploy/hello-microservice --add --name=data --type=pvc --claim-name=hello-data \
+    --claim-size=1Gi --claim-mode=ReadWriteOnce --mount-path=/data
+oc rollout status deploy/hello-microservice
+oc get pvc hello-data
+```
+
+Write a file, delete the pod: the file is still there
+```
+oc exec deploy/hello-microservice -- sh -c 'date > /data/hello.txt'
+oc delete pod -l deployment=hello-microservice --wait
+oc wait --for=condition=Ready pod -l deployment=hello-microservice --timeout=180s
+oc exec deploy/hello-microservice -- cat /data/hello.txt
+```
+
+Expected output
+<pre>
+deployment.apps/hello-microservice patched
+deployment.apps/hello-microservice volume updated
+deployment "hello-microservice" successfully rolled out
+NAME         STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   AGE
+hello-data   Bound    pvc-9b1e6c2d-4a7f-4e3b-8d5c-2f0a1b6e7c93   1Gi        RWO            lvms-vg1       30s
+pod "hello-microservice-5c7d9f8b6-p4t2n" deleted
+pod/hello-microservice-5c7d9f8b6-w9h3k condition met
+Thu Dec 10 10:20:41 UTC 2026
+</pre>
+
+#### 6. StorageClass and Dynamic Provisioning
+You asked for a claim, not a disk. The StorageClass's provisioner made the PV for it
+```
+oc get pvc hello-data -o jsonpath='{.spec.storageClassName} {.spec.volumeName}{"\n"}'
+oc get storageclass $(oc get pvc hello-data -o jsonpath='{.spec.storageClassName}') \
+    -o jsonpath='{.provisioner} {.reclaimPolicy} {.volumeBindingMode}{"\n"}'
+oc get events --field-selector involvedObject.name=hello-data \
+    -o custom-columns=REASON:.reason,MESSAGE:.message
+```
+
+Expected output
+<pre>
+lvms-vg1 pvc-9b1e6c2d-4a7f-4e3b-8d5c-2f0a1b6e7c93
+topolvm.io Delete WaitForFirstConsumer
+REASON                  MESSAGE
+WaitForFirstConsumer    waiting for first consumer to be created before binding
+Provisioning            External provisioner is provisioning volume for claim "jegan/hello-data"
+ProvisioningSucceeded   Successfully provisioned volume pvc-9b1e6c2d-4a7f-4e3b-8d5c-2f0a1b6e7c93
+</pre>
+
+Note
+<pre>
+- WaitForFirstConsumer: the disk is made only when a pod needs it, on that pod's node
+- Immediate: the disk is made as soon as the claim exists
+- Events last about an hour. If the list is empty, that part has expired
+</pre>
+
+#### 7. Access Modes
+The claim is ReadWriteOnce (RWO): one node at a time. Ask for a second pod and see where it runs
+```
+oc get pvc hello-data -o jsonpath='{.status.accessModes}{"\n"}'
+oc scale deploy/hello-microservice --replicas=2
+sleep 60
+oc get pods -l deployment=hello-microservice -o wide
+oc get events --field-selector reason=FailedAttachVolume -o custom-columns=MESSAGE:.message
+oc scale deploy/hello-microservice --replicas=1
+```
+
+Expected output
+<pre>
+["ReadWriteOnce"]
+deployment.apps/hello-microservice scaled
+NAME                                 READY   STATUS              ...   NODE
+hello-microservice-5c7d9f8b6-w9h3k   1/1     Running             ...   worker-1
+hello-microservice-5c7d9f8b6-x7k4r   0/1     ContainerCreating   ...   worker-2
+MESSAGE
+Multi-Attach error for volume "pvc-9b1e6c2d-..." Volume is already used by pod(s) hello-microservice-5c7d9f8b6-w9h3k
+deployment.apps/hello-microservice scaled
+</pre>
+
+Note
+<pre>
+- If both pods landed on the same node, both run: RWO means one node, not one pod
+- With topolvm (LVM Storage) the second pod is held to the first pod's node instead
+- ReadWriteOnce (RWO)      one node reads and writes. Databases
+- ReadWriteOncePod (RWOP)  exactly one pod
+- ReadOnlyMany (ROX)       many nodes read
+- ReadWriteMany (RWX)      many nodes read and write. Needs file storage such as NFS or CephFS
+</pre>
+
+#### 8. Volume Mounts
+A volume is defined once in the pod. A volume mount puts it at a path in one container. List them
+```
+oc set volume deploy/hello-microservice
+```
+
+Two mount options: readOnly, and subPath to mount a single file. ConfigMap and Secret volumes are always read-only
+```
+oc exec deploy/hello-microservice -- touch /config/test
+oc exec deploy/hello-microservice -- touch /data/test
+oc set volume deploy/hello-microservice --add --name=one-file --type=configmap \
+    --configmap-name=hello-config --sub-path=application.yaml --mount-path=/opt/app/application.yaml
+oc rollout status deploy/hello-microservice
+oc exec deploy/hello-microservice -- ls -l /opt/app
+```
+
+Expected output
+<pre>
+ deployments/hello-microservice
+  configMap/hello-config as volume-...
+    mounted at /config
+  secret/hello-db as volume-...
+    mounted at /etc/secrets/db
+  empty directory as scratch
+    mounted at /scratch
+  pvc/hello-data (allocated 1GiB) as data
+    mounted at /data
+touch: cannot touch '/config/test': Read-only file system
+command terminated with exit code 1
+...
+deployment "hello-microservice" successfully rolled out
+total 4
+-rw-r--r--. 1 root 1000720000 46 Dec 10 10:30 application.yaml
+</pre>
+
+Note
+<pre>
+- touch /data/test worked: the PVC is read-write
+- A subPath file is copied once. Unlike /config, it does not change when the ConfigMap changes
+</pre>
+
+#### 9. StatefulSet Overview
+A StatefulSet gives each pod a fixed name and its own PVC. Apply one with two pods
+```
+cd ~/openshift-dec-2026/Day4/Volumes-hello-microservice-code/openshift
+oc apply -f hello-statefulset.yaml
+oc rollout status statefulset/web
+oc get pods,pvc -l app=web
+```
+
+Each pod writes its name to its own disk. Delete web-0: it comes back with the same name and the same disk
+```
+oc exec web-0 -- sh -c 'hostname > /data/who.txt'
+oc exec web-1 -- sh -c 'hostname > /data/who.txt'
+oc delete pod web-0 --wait
+oc wait --for=condition=Ready pod/web-0 --timeout=180s
+oc exec web-0 -- cat /data/who.txt
+oc exec web-1 -- cat /data/who.txt
+```
+
+Expected output
+<pre>
+service/web created
+statefulset.apps/web created
+partitioned roll out complete: 2 new pods have been updated...
+NAME        READY   STATUS    RESTARTS   AGE
+pod/web-0   1/1     Running   0          40s
+pod/web-1   1/1     Running   0          25s
+NAME                               STATUS   VOLUME      CAPACITY   ACCESS MODES   ...
+persistentvolumeclaim/data-web-0   Bound    pvc-1a2b... 1Gi        RWO            ...
+persistentvolumeclaim/data-web-1   Bound    pvc-3c4d... 1Gi        RWO            ...
+...
+web-0
+web-1
+</pre>
+
+Note
+<pre>
+- Deployment: random pod names, one shared claim. StatefulSet: web-0, web-1, one claim each
+- Pods start in order, web-0 first. Each has a DNS name: web-0.web.jegan.svc
+</pre>
+
+#### 10. Deploying PostgreSQL with Persistent Volume
+The image reads its user, password and database from the Secret postgresql. Create the Secret first, then the StatefulSet
+```
+oc create secret generic postgresql --from-literal=POSTGRESQL_USER=hello \
+    --from-literal=POSTGRESQL_PASSWORD=Passw0rd-v1 --from-literal=POSTGRESQL_DATABASE=hello
+cd ~/openshift-dec-2026/Day4/Volumes-hello-microservice-code/openshift
+oc apply -f postgresql.yaml
+oc rollout status statefulset/postgresql --timeout=5m
+oc get pvc data-postgresql-0
+```
+
+Add a row, delete the pod, read the row back
+```
+oc exec postgresql-0 -- psql -d hello -c "CREATE TABLE notes (text varchar(80));"
+oc exec postgresql-0 -- psql -d hello -c "INSERT INTO notes VALUES ('saved before the delete');"
+oc delete pod postgresql-0 --wait
+oc wait --for=condition=Ready pod/postgresql-0 --timeout=180s
+oc exec postgresql-0 -- psql -d hello -c "SELECT * FROM notes;"
+```
+
+Expected output
+<pre>
+secret/postgresql created
+service/postgresql created
+statefulset.apps/postgresql created
+partitioned roll out complete: 1 new pods have been updated...
+NAME                STATUS   VOLUME          CAPACITY   ACCESS MODES   STORAGECLASS   AGE
+data-postgresql-0   Bound    pvc-5e6f...     1Gi        RWO            lvms-vg1       50s
+CREATE TABLE
+INSERT 0 1
+pod "postgresql-0" deleted
+pod/postgresql-0 condition met
+          text
+-------------------------
+ saved before the delete
+(1 row)
+</pre>
+
+Note
+<pre>
+- The data lives in the PVC data-postgresql-0 at /var/lib/pgsql/data, not in the pod
+- oc delete statefulset postgresql keeps the PVC. Delete it yourself when the data is no longer needed
+</pre>
+
+#### Clean up
+Deleting the project deletes its PVCs. With reclaim policy Delete, the PVs and their data go too
+```
+oc delete project jegan
+while oc get project jegan >/dev/null 2>&1; do sleep 5; done
+```
+
+## Lab - Volumes
+
+Note
+<pre>
+- Replace jegan with your Linux user everywhere
+- Lab files: ~/openshift-dec-2026/Day4/Volumes-hello-microservice-code
+- Steps 1 to 8 add volumes to hello-microservice. Steps 9 and 10 use StatefulSets from the openshift/ folder
+- ADMIN parts need cluster-admin. Trainees skip them
+</pre>
+
+## Lab steps
+
+#### Prepare - build and deploy the app
+Fresh clone, then copy in the solution (the app from the Probes lab: /config and /secret)
+```
+rm -rf ~/spring-ms
+git clone https://github.com/tektutor/spring-ms.git ~/spring-ms
+cd ~/openshift-dec-2026/Day4/Volumes-hello-microservice-code/solution
+cp pom.xml ~/spring-ms/
+cp src/main/java/com/example/springboot/*.java ~/spring-ms/src/main/java/com/example/springboot/
+mkdir -p ~/spring-ms/src/main/resources
+cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
+```
+
+```
+oc login -u kubeadmin --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc new-project jegan
+cd ~/spring-ms
+oc new-build --name=hello-microservice --binary=true \
+    registry.access.redhat.com/ubi9/openjdk-21:latest
+until oc get istag openjdk-21:latest >/dev/null 2>&1; do sleep 3; done
+oc start-build hello-microservice --from-dir=. --follow
+oc new-app --image-stream=hello-microservice:latest --name=hello-microservice
+oc rollout status deploy/hello-microservice
+```
+
+Check that the cluster has a default StorageClass. Steps 5, 9 and 10 need it
+```
+oc get storageclass
+```
+
+Expected output
+<pre>
+...
+Push successful
+...
+deployment "hello-microservice" successfully rolled out
+NAME                     PROVISIONER                    RECLAIMPOLICY   VOLUMEBINDINGMODE      ...
+lvms-vg1 (default)       topolvm.io                     Delete          WaitForFirstConsumer   ...
+</pre>
+
+Note
+<pre>
+Your names differ. What matters is that one line says (default)
+</pre>
+
+ADMIN - only if no line says (default): mark one, replacing NAME with a name from the list
+```
+oc patch storageclass NAME \
+    -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+```
+
+#### 1. Volume Types
+A volume is a directory a pod can mount. Its type says where the data comes from. List the types this cluster knows
+```
+oc explain pod.spec.volumes | grep -E '^  [a-zA-Z]+[[:space:]]+<'
+```
+
+Expected output
+<pre>
+  awsElasticBlockStore  <AWSElasticBlockStoreVolumeSource>
+  ...
+  configMap     <ConfigMapVolumeSource>
+  csi   <CSIVolumeSource>
+  downwardAPI   <DownwardAPIVolumeSource>
+  emptyDir      <EmptyDirVolumeSource>
+  ...
+  persistentVolumeClaim <PersistentVolumeClaimVolumeSource>
+  projected     <ProjectedVolumeSource>
+  secret        <SecretVolumeSource>
+  ...
+</pre>
+
+Note
+<pre>
+The ones you use day to day:
+- emptyDir               scratch space, deleted with the pod                  (Step 2)
+- configMap, secret      configuration files and credentials                  (Step 3)
+- persistentVolumeClaim  storage that outlives the pod                        (Steps 4 to 10)
+- hostPath               a node's own disk: blocked for normal users on OpenShift
+</pre>
+
+#### 2. emptyDir
+Add an empty scratch directory, write a file, delete the pod
+```
+oc set volume deploy/hello-microservice --add --name=scratch --type=emptyDir --mount-path=/scratch
+oc rollout status deploy/hello-microservice
+oc exec deploy/hello-microservice -- sh -c 'date > /scratch/hello.txt'
+oc exec deploy/hello-microservice -- cat /scratch/hello.txt
+oc delete pod -l deployment=hello-microservice --wait
+oc wait --for=condition=Ready pod -l deployment=hello-microservice --timeout=120s
+oc exec deploy/hello-microservice -- cat /scratch/hello.txt
+```
+
+Expected output
+<pre>
+deployment.apps/hello-microservice volume updated
+deployment "hello-microservice" successfully rolled out
+Thu Dec 10 10:12:03 UTC 2026
+pod "hello-microservice-6d8f7c9b5-k2xq7" deleted
+pod/hello-microservice-6d8f7c9b5-z8mwd condition met
+cat: /scratch/hello.txt: No such file or directory
+command terminated with exit code 1
+</pre>
+
+Note
+<pre>
+emptyDir lives as long as the pod. It survives a container restart, not a new pod
+</pre>
+
+#### 3. ConfigMap and Secret Volumes
+Each key becomes a file. Spring Boot reads an application.yaml from /config, and db.password from /etc/secrets/db/password
+```
+printf 'hello:\n  message: Hello from a ConfigMap volume\n' > /tmp/application.yaml
+oc create configmap hello-config --from-file=/tmp/application.yaml
+oc create secret generic hello-db \
+    --from-literal=username=hello_app --from-literal=password=Passw0rd-v1
+
+oc set volume deploy/hello-microservice --add --type=configmap --configmap-name=hello-config \
+    --mount-path=/config
+oc set volume deploy/hello-microservice --add --type=secret --secret-name=hello-db \
+    --mount-path=/etc/secrets/db
+oc set env deploy/hello-microservice SPRING_CONFIG_ADDITIONAL_LOCATION=optional:file:/config/
+oc rollout status deploy/hello-microservice
+oc exec deploy/hello-microservice -- ls /config /etc/secrets/db
+oc exec deploy/hello-microservice -- curl -s localhost:8080/config | jq -c '{message}'
+oc exec deploy/hello-microservice -- curl -s localhost:8080/secret | jq -c .
+```
+
+Expected output
+<pre>
+configmap/hello-config created
+secret/hello-db created
+...
+deployment "hello-microservice" successfully rolled out
+/config:
+application.yaml
+
+/etc/secrets/db:
+password
+username
+{"message":"Hello from a ConfigMap volume"}
+{"username":"hello_app","passwordFingerprint":"0ceca767","passwordSource":"Config tree '/etc/secrets'"}
+</pre>
+
+Note
+<pre>
+- passwordFingerprint is the start of the password's SHA-256. The app never shows the password
+- Mounted files follow the ConfigMap or Secret: the kubelet updates them within about a minute
+</pre>
+
+#### 4. Persistent Volume (PV)
+A PV is a piece of real storage: a disk, an NFS share, a Ceph volume. PVs belong to the cluster, not to a project, so trainees cannot list them
+```
+oc auth can-i list persistentvolumes
+```
+
+ADMIN - the trainer shows the PVs of the cluster
+```
+oc get pv -o custom-columns=NAME:.metadata.name,SIZE:.spec.capacity.storage,\
+MODES:.spec.accessModes,RECLAIM:.spec.persistentVolumeReclaimPolicy,\
+STATUS:.status.phase,CLAIM:.spec.claimRef.name,CLASS:.spec.storageClassName
+```
+
+Expected output
+<pre>
+no
+NAME                                       SIZE   MODES             RECLAIM   STATUS   CLAIM            CLASS
+pvc-3f6c2a1e-8d4b-4f1a-9c2e-5b7d0e9a1c44   10Gi   [ReadWriteOnce]   Delete    Bound    prometheus-k8s   lvms-vg1
+</pre>
+
+Note
+<pre>
+- RECLAIM Delete: the storage is wiped when its claim is deleted. Retain keeps it for an admin
+- You never create a PV in this lab: a StorageClass makes one for each claim (Step 6)
+</pre>
+
+#### 5. Persistent Volume Claim (PVC)
+A PVC asks for storage: "1 GiB, one node at a time". oc set volume creates the claim and mounts it.
+Recreate stops the old pod before the new one starts, because only one node can attach this disk at a time
+```
+oc patch deploy/hello-microservice \
+    -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+oc set volume deploy/hello-microservice --add --name=data --type=pvc --claim-name=hello-data \
+    --claim-size=1Gi --claim-mode=ReadWriteOnce --mount-path=/data
+oc rollout status deploy/hello-microservice
+oc get pvc hello-data
+```
+
+Write a file, delete the pod: the file is still there
+```
+oc exec deploy/hello-microservice -- sh -c 'date > /data/hello.txt'
+oc delete pod -l deployment=hello-microservice --wait
+oc wait --for=condition=Ready pod -l deployment=hello-microservice --timeout=180s
+oc exec deploy/hello-microservice -- cat /data/hello.txt
+```
+
+Expected output
+<pre>
+deployment.apps/hello-microservice patched
+deployment.apps/hello-microservice volume updated
+deployment "hello-microservice" successfully rolled out
+NAME         STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   AGE
+hello-data   Bound    pvc-9b1e6c2d-4a7f-4e3b-8d5c-2f0a1b6e7c93   1Gi        RWO            lvms-vg1       30s
+pod "hello-microservice-5c7d9f8b6-p4t2n" deleted
+pod/hello-microservice-5c7d9f8b6-w9h3k condition met
+Thu Dec 10 10:20:41 UTC 2026
+</pre>
+
+#### 6. StorageClass and Dynamic Provisioning
+You asked for a claim, not a disk. The StorageClass's provisioner made the PV for it
+```
+oc get pvc hello-data -o jsonpath='{.spec.storageClassName} {.spec.volumeName}{"\n"}'
+oc get storageclass $(oc get pvc hello-data -o jsonpath='{.spec.storageClassName}') \
+    -o jsonpath='{.provisioner} {.reclaimPolicy} {.volumeBindingMode}{"\n"}'
+oc get events --field-selector involvedObject.name=hello-data \
+    -o custom-columns=REASON:.reason,MESSAGE:.message
+```
+
+Expected output
+<pre>
+lvms-vg1 pvc-9b1e6c2d-4a7f-4e3b-8d5c-2f0a1b6e7c93
+topolvm.io Delete WaitForFirstConsumer
+REASON                  MESSAGE
+WaitForFirstConsumer    waiting for first consumer to be created before binding
+Provisioning            External provisioner is provisioning volume for claim "jegan/hello-data"
+ProvisioningSucceeded   Successfully provisioned volume pvc-9b1e6c2d-4a7f-4e3b-8d5c-2f0a1b6e7c93
+</pre>
+
+Note
+<pre>
+- WaitForFirstConsumer: the disk is made only when a pod needs it, on that pod's node
+- Immediate: the disk is made as soon as the claim exists
+- Events last about an hour. If the list is empty, that part has expired
+</pre>
+
+#### 7. Access Modes
+The claim is ReadWriteOnce (RWO): one node at a time. Ask for a second pod and see where it runs
+```
+oc get pvc hello-data -o jsonpath='{.status.accessModes}{"\n"}'
+oc scale deploy/hello-microservice --replicas=2
+sleep 60
+oc get pods -l deployment=hello-microservice -o wide
+oc get events --field-selector reason=FailedAttachVolume -o custom-columns=MESSAGE:.message
+oc scale deploy/hello-microservice --replicas=1
+```
+
+Expected output
+<pre>
+["ReadWriteOnce"]
+deployment.apps/hello-microservice scaled
+NAME                                 READY   STATUS              ...   NODE
+hello-microservice-5c7d9f8b6-w9h3k   1/1     Running             ...   worker-1
+hello-microservice-5c7d9f8b6-x7k4r   0/1     ContainerCreating   ...   worker-2
+MESSAGE
+Multi-Attach error for volume "pvc-9b1e6c2d-..." Volume is already used by pod(s) hello-microservice-5c7d9f8b6-w9h3k
+deployment.apps/hello-microservice scaled
+</pre>
+
+Note
+<pre>
+- If both pods landed on the same node, both run: RWO means one node, not one pod
+- With topolvm (LVM Storage) the second pod is held to the first pod's node instead
+- ReadWriteOnce (RWO)      one node reads and writes. Databases
+- ReadWriteOncePod (RWOP)  exactly one pod
+- ReadOnlyMany (ROX)       many nodes read
+- ReadWriteMany (RWX)      many nodes read and write. Needs file storage such as NFS or CephFS
+</pre>
+
+#### 8. Volume Mounts
+A volume is defined once in the pod. A volume mount puts it at a path in one container. List them
+```
+oc set volume deploy/hello-microservice
+```
+
+Two mount options: readOnly, and subPath to mount a single file. ConfigMap and Secret volumes are always read-only
+```
+oc exec deploy/hello-microservice -- touch /config/test
+oc exec deploy/hello-microservice -- touch /data/test
+oc set volume deploy/hello-microservice --add --name=one-file --type=configmap \
+    --configmap-name=hello-config --sub-path=application.yaml --mount-path=/opt/app/application.yaml
+oc rollout status deploy/hello-microservice
+oc exec deploy/hello-microservice -- ls -l /opt/app
+```
+
+Expected output
+<pre>
+ deployments/hello-microservice
+  configMap/hello-config as volume-...
+    mounted at /config
+  secret/hello-db as volume-...
+    mounted at /etc/secrets/db
+  empty directory as scratch
+    mounted at /scratch
+  pvc/hello-data (allocated 1GiB) as data
+    mounted at /data
+touch: cannot touch '/config/test': Read-only file system
+command terminated with exit code 1
+...
+deployment "hello-microservice" successfully rolled out
+total 4
+-rw-r--r--. 1 root 1000720000 46 Dec 10 10:30 application.yaml
+</pre>
+
+Note
+<pre>
+- touch /data/test worked: the PVC is read-write
+- A subPath file is copied once. Unlike /config, it does not change when the ConfigMap changes
+</pre>
+
+#### 9. StatefulSet Overview
+A StatefulSet gives each pod a fixed name and its own PVC. Apply one with two pods
+```
+cd ~/openshift-dec-2026/Day4/Volumes-hello-microservice-code/openshift
+oc apply -f hello-statefulset.yaml
+oc rollout status statefulset/web
+oc get pods,pvc -l app=web
+```
+
+Each pod writes its name to its own disk. Delete web-0: it comes back with the same name and the same disk
+```
+oc exec web-0 -- sh -c 'hostname > /data/who.txt'
+oc exec web-1 -- sh -c 'hostname > /data/who.txt'
+oc delete pod web-0 --wait
+oc wait --for=condition=Ready pod/web-0 --timeout=180s
+oc exec web-0 -- cat /data/who.txt
+oc exec web-1 -- cat /data/who.txt
+```
+
+Expected output
+<pre>
+service/web created
+statefulset.apps/web created
+partitioned roll out complete: 2 new pods have been updated...
+NAME        READY   STATUS    RESTARTS   AGE
+pod/web-0   1/1     Running   0          40s
+pod/web-1   1/1     Running   0          25s
+NAME                               STATUS   VOLUME      CAPACITY   ACCESS MODES   ...
+persistentvolumeclaim/data-web-0   Bound    pvc-1a2b... 1Gi        RWO            ...
+persistentvolumeclaim/data-web-1   Bound    pvc-3c4d... 1Gi        RWO            ...
+...
+web-0
+web-1
+</pre>
+
+Note
+<pre>
+- Deployment: random pod names, one shared claim. StatefulSet: web-0, web-1, one claim each
+- Pods start in order, web-0 first. Each has a DNS name: web-0.web.jegan.svc
+</pre>
+
+#### 10. Deploying PostgreSQL with Persistent Volume
+The image reads its user, password and database from the Secret postgresql. Create the Secret first, then the StatefulSet
+```
+oc create secret generic postgresql --from-literal=POSTGRESQL_USER=hello \
+    --from-literal=POSTGRESQL_PASSWORD=Passw0rd-v1 --from-literal=POSTGRESQL_DATABASE=hello
+cd ~/openshift-dec-2026/Day4/Volumes-hello-microservice-code/openshift
+oc apply -f postgresql.yaml
+oc rollout status statefulset/postgresql --timeout=5m
+oc get pvc data-postgresql-0
+```
+
+Add a row, delete the pod, read the row back
+```
+oc exec postgresql-0 -- psql -d hello -c "CREATE TABLE notes (text varchar(80));"
+oc exec postgresql-0 -- psql -d hello -c "INSERT INTO notes VALUES ('saved before the delete');"
+oc delete pod postgresql-0 --wait
+oc wait --for=condition=Ready pod/postgresql-0 --timeout=180s
+oc exec postgresql-0 -- psql -d hello -c "SELECT * FROM notes;"
+```
+
+Expected output
+<pre>
+secret/postgresql created
+service/postgresql created
+statefulset.apps/postgresql created
+partitioned roll out complete: 1 new pods have been updated...
+NAME                STATUS   VOLUME          CAPACITY   ACCESS MODES   STORAGECLASS   AGE
+data-postgresql-0   Bound    pvc-5e6f...     1Gi        RWO            lvms-vg1       50s
+CREATE TABLE
+INSERT 0 1
+pod "postgresql-0" deleted
+pod/postgresql-0 condition met
+          text
+-------------------------
+ saved before the delete
+(1 row)
+</pre>
+
+Note
+<pre>
+- The data lives in the PVC data-postgresql-0 at /var/lib/pgsql/data, not in the pod
+- oc delete statefulset postgresql keeps the PVC. Delete it yourself when the data is no longer needed
+</pre>
+
+#### Clean up
+Deleting the project deletes its PVCs. With reclaim policy Delete, the PVs and their data go too
+```
+oc delete project jegan
+while oc get project jegan >/dev/null 2>&1; do sleep 5; done
+```
+
+## Lab - Sidecar Containers
+
+Note
+<pre>
+- Replace jegan with your Linux user everywhere
+- Lab files: ~/openshift-dec-2026/Day4/Sidecar-Containers-hello-microservice-code
+- No ADMIN setup: everything runs in your own project
+- Native sidecars (Step 3) need Kubernetes 1.29 or later (OpenShift 4.16 or later)
+- The app is the one from the Volumes lab, unchanged. YAML files are in openshift/,
+  SQL files in migrations/
+</pre>
+
+## Lab steps
+
+#### Prepare - build and deploy the app
+Fresh clone, then copy in the solution (the app from the Volumes lab)
+```
+rm -rf ~/spring-ms
+git clone https://github.com/tektutor/spring-ms.git ~/spring-ms
+cd ~/openshift-dec-2026/Day4/Sidecar-Containers-hello-microservice-code/solution
+cp pom.xml ~/spring-ms/
+cp src/main/java/com/example/springboot/*.java ~/spring-ms/src/main/java/com/example/springboot/
+mkdir -p ~/spring-ms/src/main/resources
+cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
+```
+
+```
+oc login -u kubeadmin --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc new-project jegan
+cd ~/spring-ms
+oc new-build --name=hello-microservice --binary=true \
+    registry.access.redhat.com/ubi9/openjdk-21:latest
+until oc get istag openjdk-21:latest >/dev/null 2>&1; do sleep 3; done
+oc start-build hello-microservice --from-dir=. --follow
+oc new-app --image-stream=hello-microservice:latest --name=hello-microservice
+oc rollout status deploy/hello-microservice
+```
+
+Check the cluster version. Step 3 needs Kubernetes 1.29 or later
+```
+oc version
+```
+
+Expected output
+<pre>
+...
+Push successful
+...
+deployment "hello-microservice" successfully rolled out
+Client Version: 4.x.y
+Kubernetes Version: v1.36.6
+...
+</pre>
+
+#### 1. Multi-container Pod Patterns
+A pod can run more than one container. They share the pod's network (localhost) and can share volumes.
+Run the app and a client container in one pod. The client calls the app on localhost:8080
+```
+oc set image-lookup hello-microservice
+cd ~/openshift-dec-2026/Day4/Sidecar-Containers-hello-microservice-code
+oc apply -f openshift/two-containers-pod.yaml
+oc wait --for=condition=Ready pod/two-containers --timeout=120s
+oc get pod two-containers
+sleep 15
+oc logs two-containers -c client --tail=2
+oc exec two-containers -c app -- cat /etc/hostname
+oc exec two-containers -c client -- cat /etc/hostname
+oc delete pod two-containers
+```
+
+Expected output
+<pre>
+imagestream.image.openshift.io/hello-microservice image lookup updated
+pod/two-containers created
+pod/two-containers condition met
+NAME             READY   STATUS    RESTARTS   AGE
+two-containers   2/2     Running   0          12s
+10:20:25 Hello Microservice 1.0 !
+10:20:30 Hello Microservice 1.0 !
+two-containers
+two-containers
+pod "two-containers" deleted
+</pre>
+
+Note
+<pre>
+- READY 2/2: two containers, one pod, one IP address, one hostname
+- oc set image-lookup lets a plain Pod use the image stream name hello-microservice:latest
+- The common patterns:
+  Sidecar          adds a feature next to the app     log shipper, Vault Agent (Secrets lab)
+  Ambassador       proxies the app's outbound calls   local proxy to a remote API
+  Adapter          converts the app's output          legacy log lines to JSON
+  Init container   runs once, before the app          wait for a database, Flyway (Steps 4, 5)
+</pre>
+
+#### 2. Sidecar Containers
+A classic sidecar is a second entry under containers. Turn on the Tomcat access log in /logs, a shared emptyDir,
+and add a sidecar access-log that prints the file
+```
+oc set env deploy/hello-microservice SERVER_TOMCAT_ACCESSLOG_ENABLED=true \
+    SERVER_TOMCAT_ACCESSLOG_DIRECTORY=/logs SERVER_TOMCAT_ACCESSLOG_ROTATE=false \
+    SERVER_TOMCAT_ACCESSLOG_BUFFERED=false
+oc patch deploy/hello-microservice --patch-file=openshift/patch-classic-sidecar.yaml
+oc rollout status deploy/hello-microservice
+oc get pods -l deployment=hello-microservice
+oc exec deploy/hello-microservice -c hello-microservice -- curl -s localhost:8080/; echo
+oc logs deploy/hello-microservice -c access-log --tail=1
+```
+
+Expected output
+<pre>
+deployment.apps/hello-microservice updated
+deployment.apps/hello-microservice patched
+deployment "hello-microservice" successfully rolled out
+NAME                                  READY   STATUS    RESTARTS   AGE
+hello-microservice-6c9b7d8f5-p4x2n    2/2     Running   0          20s
+Hello Microservice 1.0 !
+127.0.0.1 - - [10/Dec/2026:10:25:41 +0000] "GET / HTTP/1.1" 200 24
+</pre>
+
+Note
+<pre>
+- The app writes the file, the sidecar ships it. The app needs no logging code for this
+- A classic sidecar has no start order: it may start before or after the app.
+  tail -F waits until the file appears
+- With two containers, oc exec and oc logs need -c to pick one
+</pre>
+
+#### 3. Native Sidecar Containers
+A native sidecar is an init container with restartPolicy: Always.
+It starts before the app, keeps running next to it, and stops after it.
+Move access-log from containers to initContainers
+```
+oc patch deploy/hello-microservice --patch-file=openshift/patch-native-sidecar.yaml
+oc rollout status deploy/hello-microservice
+oc get deploy hello-microservice \
+    -o jsonpath='{.spec.template.spec.initContainers[*].name}{"\n"}'
+POD=$(oc get pods -l deployment=hello-microservice \
+    --sort-by=.metadata.creationTimestamp -o name | tail -1)
+oc get $POD -o json | jq -r '.status | (.initContainerStatuses[], .containerStatuses[])
+    | "\(.name) started \(.state.running.startedAt)"'
+oc get pods -l deployment=hello-microservice
+```
+
+Expected output
+<pre>
+deployment.apps/hello-microservice patched
+deployment "hello-microservice" successfully rolled out
+access-log
+access-log started 2026-12-10T10:28:02Z
+hello-microservice started 2026-12-10T10:28:03Z
+NAME                                  READY   STATUS    RESTARTS   AGE
+hello-microservice-7f6b8c4d9-k5m3q    2/2     Running   0          30s
+</pre>
+
+The difference shows best in a Job. Run the same Job twice: the main container works for 10 seconds,
+the helper runs forever. One Job has a classic sidecar, the other a native one
+```
+oc apply -f openshift/job-classic-sidecar.yaml -f openshift/job-native-sidecar.yaml
+sleep 45
+oc get jobs
+oc get pods -l job-name
+oc delete job report-classic report-native
+```
+
+Expected output
+<pre>
+job.batch/report-classic created
+job.batch/report-native created
+NAME             STATUS     COMPLETIONS   DURATION   AGE
+report-classic   Running    0/1           45s        45s
+report-native    Complete   1/1           16s        45s
+NAME                   READY   STATUS      RESTARTS   AGE
+report-classic-x7k2p   1/2     NotReady    0          45s
+report-native-q9w4m    0/2     Completed   0          45s
+</pre>
+
+Note
+<pre>
+- Classic: the helper never exits, so the pod and the Job never finish
+- Native: Kubernetes stops the helper once the main container is done, and the Job completes
+- The helper traps SIGTERM (trap 'exit 0' TERM) so it stops at once instead of after 30 seconds
+- Native sidecars: beta and on by default in Kubernetes 1.29 (OpenShift 4.16), stable in 1.33.
+  On an older cluster restartPolicy is rejected or ignored
+- A "would violate PodSecurity" warning on apply is harmless: OpenShift adds the settings to the pod
+</pre>
+
+#### 4. Init Containers
+An init container runs to completion before the app starts. Several run one after another, in order.
+Add one that waits for PostgreSQL. There is no database yet, so the new pod waits
+```
+oc patch deploy/hello-microservice --patch-file=openshift/patch-init-wait.yaml
+sleep 20
+oc get pods -l deployment=hello-microservice
+POD=$(oc get pods -l deployment=hello-microservice --field-selector=status.phase=Pending -o name)
+oc logs $POD -c wait-for-postgresql --tail=2
+```
+
+Expected output
+<pre>
+deployment.apps/hello-microservice patched
+NAME                                  READY   STATUS     RESTARTS   AGE
+hello-microservice-5c8d9f7b6-r2t8w    0/2     Init:1/2   0          20s
+hello-microservice-7f6b8c4d9-k5m3q    2/2     Running    0          3m
+waiting for postgresql
+waiting for postgresql
+</pre>
+
+Create the database. The image reads user, password and database name from the Secret hello-db
+```
+oc create secret generic hello-db --from-literal=POSTGRESQL_USER=hello \
+    --from-literal=POSTGRESQL_PASSWORD=Passw0rd-v1 --from-literal=POSTGRESQL_DATABASE=hellodb
+oc new-app quay.io/sclorg/postgresql-16-c9s --name=postgresql
+oc set env deploy/postgresql --from=secret/hello-db
+oc rollout status deploy/postgresql
+oc rollout status deploy/hello-microservice
+oc logs $POD -c wait-for-postgresql --tail=1
+oc get pods
+```
+
+Expected output
+<pre>
+...
+deployment "postgresql" successfully rolled out
+deployment "hello-microservice" successfully rolled out
+postgresql is up
+NAME                                  READY   STATUS    RESTARTS   AGE
+hello-microservice-5c8d9f7b6-r2t8w    2/2     Running   0          2m
+postgresql-6d5f8b7c9-h8v4n            1/1     Running   0          40s
+</pre>
+
+Note
+<pre>
+- Init:1/2 = access-log (the native sidecar) is running, wait-for-postgresql is not done yet
+- The old pod kept serving while the new one waited: a rolling update never removes
+  a working pod for one that is not Ready
+- A failing init container is restarted (Init:CrashLoopBackOff) and the app never starts
+</pre>
+
+#### 5. Running Database Migrations with Init Containers
+Flyway runs the SQL files in migrations/ before the app starts. It records each version in the
+table flyway_schema_history, so a migration runs once. Start with V1
+```
+oc create configmap hello-migrations --from-file=migrations/V1__create_greetings.sql
+oc patch deploy/hello-microservice --patch-file=openshift/patch-init-flyway.yaml
+oc rollout status deploy/hello-microservice --timeout=5m
+oc logs deploy/hello-microservice -c flyway-migrate --tail=1
+oc exec deploy/postgresql -- psql -d hellodb -c 'SELECT * FROM greetings;'
+```
+
+Expected output
+<pre>
+configmap/hello-migrations created
+deployment.apps/hello-microservice patched
+deployment "hello-microservice" successfully rolled out
+Successfully applied 1 migration to schema "public", now at version v1 (execution time 00:00.031s)
+ id |      message
+----+-------------------
+  1 | Hello from Flyway
+(1 row)
+</pre>
+
+Add V2 and restart. Flyway applies only V2
+```
+oc set data configmap/hello-migrations --from-file=migrations/V2__add_language.sql
+oc rollout restart deploy/hello-microservice
+oc rollout status deploy/hello-microservice --timeout=5m
+oc logs deploy/hello-microservice -c flyway-migrate --tail=1
+oc exec deploy/postgresql -- psql -d hellodb -c 'SELECT * FROM greetings;'
+oc exec deploy/postgresql -- psql -d hellodb \
+    -c 'SELECT version, description, success FROM flyway_schema_history;'
+```
+
+Expected output
+<pre>
+configmap/hello-migrations data updated
+deployment.apps/hello-microservice restarted
+deployment "hello-microservice" successfully rolled out
+Successfully applied 1 migration to schema "public", now at version v2 (execution time 00:00.024s)
+ id |      message      | language
+----+-------------------+----------
+  1 | Hello from Flyway | en
+  2 | Hola desde Flyway | es
+(2 rows)
+ version |   description    | success
+---------+------------------+---------
+ 1       | create greetings | t
+ 2       | add language     | t
+(2 rows)
+</pre>
+
+Restart once more: nothing to do
+```
+oc rollout restart deploy/hello-microservice
+oc rollout status deploy/hello-microservice --timeout=5m
+oc logs deploy/hello-microservice -c flyway-migrate --tail=1
+```
+
+Expected output
+<pre>
+Schema "public" is up to date. No migration necessary.
+</pre>
+
+Note
+<pre>
+- Order: access-log (native sidecar), wait-for-postgresql, flyway-migrate, then the app
+- The schema is ready before the app starts, and before any replica gets traffic
+- Never edit a migration that already ran. Add V3__...sql instead
+- Two replicas starting at once is safe: Flyway locks the history table, the second one waits
+- A failing migration leaves the new pod in Init:CrashLoopBackOff; the old pods keep serving.
+  Read it with oc logs POD -c flyway-migrate
+</pre>
+
+#### Clean up
+```
+oc delete project jegan
+while oc get project jegan >/dev/null 2>&1; do sleep 5; done
+```
+
+## Lab - Deployment Strategies
+
+Note
+<pre>
+- Replace jegan with your Linux user everywhere, including the Route hosts hello-jegan... and
+  hello-beta-jegan...
+- Lab files: ~/openshift-dec-2026/Day4/Deployment-Strategies-hello-microservice-code
+- Sections marked ADMIN need cluster-admin and run once per cluster, the day before class.
+  Trainees skip them. Only Step 8 (Argo Rollouts) needs them
+- The app is the one from the Sidecar Containers lab plus one endpoint: /version prints the
+  version and the pod that answered, for example "v1 hello-6c9b7d8f5-p4x2n"
+- Step 0 builds it twice: image stream tags hello-microservice:v1 and hello-microservice:v2
+- YAML files are in openshift/
+</pre>
+
+Topics
+<pre>
+1. Rolling Update              -> hello (4 pods), v1 to v2 with no failed request
+2. Recreate                    -> hello, v2 to v1 with a short outage
+3. Rollout History             -> hello, a bad release v3 and the revision list
+4. Rollback                    -> hello, oc rollout undo
+5. Blue-Green Deployment       -> hello-blue (v1), hello-green (v2), Route hello
+6. Canary Deployment           -> Route hello, 90/10, 50/50, 0/100
+7. A/B Deployment              -> Route hello, 50/50 with a sticky cookie
+8. Argo Rollouts Overview      -> hello-rollout, canary steps with a pause
+</pre>
+
+## ADMIN - trainer setup, once per cluster
+
+#### ADMIN - install Red Hat OpenShift GitOps and Argo Rollouts
+The operator runs one Argo Rollouts controller in namespace argo-rollouts. It watches every project
+```
+oc login -u kubeadmin --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+cd ~/openshift-dec-2026/Day4/Deployment-Strategies-hello-microservice-code/openshift
+oc apply -f admin/openshift-gitops-operator.yaml
+until oc -n openshift-gitops-operator get csv 2>/dev/null | grep -q Succeeded; do sleep 10; done
+until oc get crd rolloutmanagers.argoproj.io >/dev/null 2>&1; do sleep 5; done
+oc apply -f admin/rollout-manager.yaml
+until oc -n argo-rollouts get deploy argo-rollouts >/dev/null 2>&1; do sleep 5; done
+oc -n argo-rollouts rollout status deploy/argo-rollouts
+oc apply -f admin/argo-rollouts-for-users.yaml
+oc get crd rollouts.argoproj.io
+```
+
+Expected output
+<pre>
+namespace/openshift-gitops-operator created
+operatorgroup.operators.coreos.com/openshift-gitops-operator created
+subscription.operators.coreos.com/openshift-gitops-operator created
+namespace/argo-rollouts created
+rolloutmanager.argoproj.io/argo-rollouts created
+deployment "argo-rollouts" successfully rolled out
+clusterrole.rbac.authorization.k8s.io/classroom-argo-rollouts-edit created
+NAME                   CREATED AT
+rollouts.argoproj.io   2026-12-10T09:12:44Z
+</pre>
+
+Note
+<pre>
+- GitOps already installed? Add the CLUSTER_SCOPED_ARGO_ROLLOUTS_NAMESPACES env entry to its
+  Subscription instead (oc apply replaces the whole env list)
+- The operator also creates the default Argo CD in openshift-gitops. This lab does not use it
+- argo-rollouts-for-users.yaml adds Rollout rights to the admin and edit roles, so each trainee
+  can create Rollouts in their own project
+</pre>
+
+#### ADMIN - install the Argo Rollouts kubectl plugin on the lab machine
+oc finds the plugin by its file name, so it runs as "oc argo rollouts"
+```
+cd /tmp
+curl -sLO https://github.com/argoproj/argo-rollouts/releases/latest/download/\
+kubectl-argo-rollouts-linux-amd64
+sudo install -m 0755 kubectl-argo-rollouts-linux-amd64 /usr/local/bin/kubectl-argo-rollouts
+rm kubectl-argo-rollouts-linux-amd64
+oc argo rollouts version
+```
+
+Expected output
+<pre>
+kubectl-argo-rollouts: v1.8.x+...
+  BuildDate: ...
+</pre>
+
+## Lab steps
+
+#### Prepare - build v1 and v2 of the app
+Fresh clone, then copy in the solution (the Sidecar Containers app plus VersionController.java)
+```
+rm -rf ~/spring-ms
+git clone https://github.com/tektutor/spring-ms.git ~/spring-ms
+cd ~/openshift-dec-2026/Day4/Deployment-Strategies-hello-microservice-code/solution
+cp pom.xml ~/spring-ms/
+cp src/main/java/com/example/springboot/*.java ~/spring-ms/src/main/java/com/example/springboot/
+mkdir -p ~/spring-ms/src/main/resources
+cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
+```
+
+Build v1 and tag it
+```
+oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc new-project jegan
+cd ~/spring-ms
+oc new-build --name=hello-microservice --binary=true \
+    registry.access.redhat.com/ubi9/openjdk-21:latest
+until oc get istag openjdk-21:latest >/dev/null 2>&1; do sleep 3; done
+oc start-build hello-microservice --from-dir=. --follow
+oc tag hello-microservice:latest hello-microservice:v1
+```
+
+Change one line, build v2 and tag it
+```
+sed -i 's/"v1"/"v2"/' src/main/java/com/example/springboot/VersionController.java
+grep 'VERSION =' src/main/java/com/example/springboot/VersionController.java
+oc start-build hello-microservice --from-dir=. --follow
+oc tag hello-microservice:latest hello-microservice:v2
+oc set image-lookup hello-microservice
+oc get istag
+```
+
+Expected output
+<pre>
+...
+Push successful
+Tag hello-microservice:v1 set to hello-microservice@sha256:3f1a...
+    private static final String VERSION = "v2";
+...
+Push successful
+Tag hello-microservice:v2 set to hello-microservice@sha256:9c07...
+imagestream.image.openshift.io/hello-microservice image lookup updated
+NAME                        IMAGE REFERENCE                                          ...
+hello-microservice:latest   image-registry.openshift-image-registry.svc:5000/jegan/...
+hello-microservice:v1       image-registry.openshift-image-registry.svc:5000/jegan/...
+hello-microservice:v2       image-registry.openshift-image-registry.svc:5000/jegan/...
+openjdk-21:latest           registry.access.redhat.com/ubi9/openjdk-21@sha256:...
+</pre>
+
+Note
+<pre>
+- v1 and v2 are two different images. A later build changes latest, never v1 or v2
+- oc set image-lookup lets a Deployment use the short name hello-microservice:v1
+</pre>
+
+#### 1. Rolling Update
+The default strategy. New pods start one by one, old pods stop once the new ones are Ready.
+Deploy v1 with 4 pods, a readiness probe, maxSurge 1 and maxUnavailable 0, and expose it
+```
+cd ~/openshift-dec-2026/Day4/Deployment-Strategies-hello-microservice-code
+oc apply -f openshift/hello-deployment.yaml
+oc rollout status deploy/hello
+oc expose deploy/hello --port=8080
+oc expose svc/hello
+oc get route hello
+oc get deploy hello -o jsonpath='{.spec.strategy}{"\n"}'
+curl -s http://hello-jegan.apps.ocp4.palmeto.org/version
+```
+
+Expected output
+<pre>
+deployment.apps/hello created
+deployment "hello" successfully rolled out
+service/hello exposed
+route.route.openshift.io/hello exposed
+NAME    HOST/PORT                            PATH   SERVICES   PORT   TERMINATION   WILDCARD
+hello   hello-jegan.apps.ocp4.palmeto.org           hello      8080                 None
+{"rollingUpdate":{"maxSurge":1,"maxUnavailable":0},"type":"RollingUpdate"}
+v1 hello-6c9b7d8f5-p4x2n
+</pre>
+
+Start a loop in the background: 150 requests, one every half second, saved to rolling.log.
+Then roll out v2 while it runs
+```
+for i in $(seq 150); do curl -sf -m 2 http://hello-jegan.apps.ocp4.palmeto.org/version \
+    || echo failed; sleep 0.5; done > rolling.log &
+oc set image deploy/hello hello-microservice=hello-microservice:v2
+oc annotate deploy/hello kubernetes.io/change-cause="v2 rolling update"
+oc rollout status deploy/hello
+wait
+cut -d' ' -f1 rolling.log | uniq -c
+grep -c failed rolling.log
+```
+
+Expected output
+<pre>
+[1] 48210
+deployment.apps/hello image updated
+deployment.apps/hello annotated
+Waiting for deployment "hello" rollout to finish: 1 out of 4 new replicas have been updated...
+Waiting for deployment "hello" rollout to finish: 2 out of 4 new replicas have been updated...
+Waiting for deployment "hello" rollout to finish: 3 out of 4 new replicas have been updated...
+Waiting for deployment "hello" rollout to finish: 1 old replicas are pending termination...
+deployment "hello" successfully rolled out
+[1]+  Done    for i in $(seq 150); do ...
+     22 v1
+      3 v2
+      4 v1
+      2 v2
+      5 v1
+    114 v2
+0
+</pre>
+
+Note
+<pre>
+- For a few seconds v1 and v2 answer side by side. That is normal for a rolling update
+- 0 failed requests: the readiness probe keeps traffic away from a pod that is still starting,
+  and maxUnavailable 0 keeps 4 Ready pods at all times
+- The app must cope with two versions live at once (API, database schema)
+</pre>
+
+#### 2. Recreate
+Recreate stops all old pods first, then starts the new ones. Switch to Recreate and go back to v1
+```
+oc patch deploy/hello --type=merge \
+    -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+for i in $(seq 100); do curl -sf -m 2 http://hello-jegan.apps.ocp4.palmeto.org/version \
+    || echo failed; sleep 0.5; done > recreate.log &
+oc set image deploy/hello hello-microservice=hello-microservice:v1
+oc annotate deploy/hello kubernetes.io/change-cause="v1 again with Recreate"
+oc rollout status deploy/hello
+wait
+cut -d' ' -f1 recreate.log | uniq -c
+```
+
+Expected output
+<pre>
+deployment.apps/hello patched
+[1] 48377
+deployment.apps/hello image updated
+deployment.apps/hello annotated
+Waiting for deployment "hello" rollout to finish: 0 out of 4 new replicas have been updated...
+Waiting for deployment "hello" rollout to finish: 0 of 4 updated replicas are available...
+deployment "hello" successfully rolled out
+[1]+  Done    for i in $(seq 100); do ...
+      6 v2
+     27 failed
+     67 v1
+</pre>
+
+Go back to the rolling strategy for the next steps
+```
+oc patch deploy/hello --type=merge -p '{"spec":{"strategy":{"type":"RollingUpdate",
+    "rollingUpdate":{"maxSurge":1,"maxUnavailable":0}}}}'
+```
+
+Note
+<pre>
+- No mixed versions, but every request fails until a new pod is Ready
+- Use Recreate when two versions must never run together: a schema change the old code
+  cannot read, or a ReadWriteOnce volume that only one pod can mount (Volumes lab)
+- Changing the strategy alone starts no rollout: it is not part of the pod template
+</pre>
+
+#### 3. Rollout History
+Every change to the pod template makes a new ReplicaSet and a new revision.
+Ship a bad release: tag v3 does not exist
+```
+oc set image deploy/hello hello-microservice=hello-microservice:v3
+oc annotate deploy/hello kubernetes.io/change-cause="v3 bad release"
+oc rollout status deploy/hello --timeout=60s
+oc get pods -l app=hello
+curl -s http://hello-jegan.apps.ocp4.palmeto.org/version
+```
+
+Expected output
+<pre>
+deployment.apps/hello image updated
+deployment.apps/hello annotated
+Waiting for deployment "hello" rollout to finish: 1 out of 4 new replicas have been updated...
+error: timed out waiting for the condition
+NAME                     READY   STATUS             RESTARTS   AGE
+hello-5d8c7b9f6-7xk2p    0/1     ImagePullBackOff   0          62s
+hello-6c9b7d8f5-b8n4r    1/1     Running            0          4m
+hello-6c9b7d8f5-k2w9d    1/1     Running            0          4m
+hello-6c9b7d8f5-p4x2n    1/1     Running            0          4m
+hello-6c9b7d8f5-z7q5m    1/1     Running            0          4m
+v1 hello-6c9b7d8f5-k2w9d
+</pre>
+
+Read the history and one revision
+```
+oc rollout history deploy/hello
+oc rollout history deploy/hello --revision=2 | grep Image
+oc get rs -l app=hello
+```
+
+Expected output
+<pre>
+deployment.apps/hello
+REVISION  CHANGE-CAUSE
+2         v2 rolling update
+3         v1 again with Recreate
+4         v3 bad release
+
+    Image:	hello-microservice:v2
+NAME               DESIRED   CURRENT   READY   AGE
+hello-5d8c7b9f6    1         1         0       90s
+hello-6c9b7d8f5    4         4         4       9m
+hello-7f4d6b8c5    0         0         0       6m
+</pre>
+
+Note
+<pre>
+- Revision 1 is gone: v1 again reused its ReplicaSet, which became revision 3
+- Each revision is a ReplicaSet scaled to 0. revisionHistoryLimit (default 10) keeps the last 10
+- CHANGE-CAUSE is the kubernetes.io/change-cause annotation. Without it the column says none
+- The bad pod never got traffic and no good pod was removed (maxUnavailable 0)
+</pre>
+
+#### 4. Rollback
+Undo goes back to the previous revision. --to-revision picks any revision from the history
+```
+oc rollout undo deploy/hello
+oc rollout status deploy/hello
+curl -s http://hello-jegan.apps.ocp4.palmeto.org/version
+oc rollout undo deploy/hello --to-revision=2
+oc rollout status deploy/hello
+curl -s http://hello-jegan.apps.ocp4.palmeto.org/version
+oc rollout history deploy/hello
+```
+
+Expected output
+<pre>
+deployment.apps/hello rolled back
+deployment "hello" successfully rolled out
+v1 hello-6c9b7d8f5-p4x2n
+deployment.apps/hello rolled back
+Waiting for deployment "hello" rollout to finish: 1 out of 4 new replicas have been updated...
+...
+deployment "hello" successfully rolled out
+v2 hello-7f4d6b8c5-m9t2x
+deployment.apps/hello
+REVISION  CHANGE-CAUSE
+4         v3 bad release
+5         v1 again with Recreate
+6         v2 rolling update
+</pre>
+
+Remove hello before the next step
+```
+oc delete deployment/hello service/hello route/hello
+```
+
+Note
+<pre>
+- A rollback is a normal rolling update to an old pod template. It also gets a new revision number
+- The first undo was instant: the v1 pods were still running, only the bad pod was removed
+- A rollback restores the pod template only. Not ConfigMaps, Secrets or the database
+</pre>
+
+#### 5. Blue-Green Deployment
+Run both versions at full size, each with its own Service. The Route sends all traffic to one of them.
+Blue = v1, green = v2
+```
+oc create deployment hello-blue --image=hello-microservice:v1 --replicas=2 --port=8080
+oc create deployment hello-green --image=hello-microservice:v2 --replicas=2 --port=8080
+oc set probe deploy/hello-blue deploy/hello-green --readiness --get-url=http://:8080/readyz
+oc expose deploy/hello-blue --port=8080
+oc expose deploy/hello-green --port=8080
+oc rollout status deploy/hello-blue
+oc rollout status deploy/hello-green
+oc expose svc/hello-blue --name=hello
+oc get route hello
+for i in $(seq 10); do curl -s http://hello-jegan.apps.ocp4.palmeto.org/version; done \
+    | cut -d' ' -f1 | sort | uniq -c
+```
+
+Expected output
+<pre>
+deployment.apps/hello-blue created
+deployment.apps/hello-green created
+deployment.apps/hello-blue probes updated
+deployment.apps/hello-green probes updated
+service/hello-blue exposed
+service/hello-green exposed
+deployment "hello-blue" successfully rolled out
+deployment "hello-green" successfully rolled out
+route.route.openshift.io/hello exposed
+NAME    HOST/PORT                            PATH   SERVICES     PORT   TERMINATION   WILDCARD
+hello   hello-jegan.apps.ocp4.palmeto.org           hello-blue   8080                 None
+     10 v1
+</pre>
+
+Test green inside the cluster before any user sees it. Then switch the Route to green, and back
+```
+oc exec deploy/hello-blue -- curl -s hello-green:8080/version
+oc patch route hello --type=merge -p '{"spec":{"to":{"name":"hello-green"}}}'
+sleep 5
+for i in $(seq 10); do curl -s http://hello-jegan.apps.ocp4.palmeto.org/version; done \
+    | cut -d' ' -f1 | sort | uniq -c
+oc patch route hello --type=merge -p '{"spec":{"to":{"name":"hello-blue"}}}'
+sleep 5
+for i in $(seq 10); do curl -s http://hello-jegan.apps.ocp4.palmeto.org/version; done \
+    | cut -d' ' -f1 | sort | uniq -c
+```
+
+Expected output
+<pre>
+v2 hello-green-7b9c6d5f4-q8w2e
+route.route.openshift.io/hello patched
+     10 v2
+route.route.openshift.io/hello patched
+     10 v1
+</pre>
+
+Note
+<pre>
+- The switch is one change to the Route: every user moves at once, no mixed versions
+- Rollback is the same command back to blue, in seconds, because blue still runs
+- Cost: both versions run at full size during the release
+- Once green is good, scale blue to 0 or make it the next release's green
+</pre>
+
+#### 6. Canary Deployment
+Send a small share of users to the new version, watch it, then raise the share.
+A Route can split traffic by weight across up to 4 Services
+```
+oc set route-backends hello hello-blue=90 hello-green=10
+oc set route-backends hello
+sleep 5
+for i in $(seq 100); do curl -s http://hello-jegan.apps.ocp4.palmeto.org/version; done \
+    | cut -d' ' -f1 | sort | uniq -c
+oc set route-backends hello hello-blue=50 hello-green=50
+sleep 5
+for i in $(seq 100); do curl -s http://hello-jegan.apps.ocp4.palmeto.org/version; done \
+    | cut -d' ' -f1 | sort | uniq -c
+oc set route-backends hello hello-blue=0 hello-green=100
+sleep 5
+for i in $(seq 100); do curl -s http://hello-jegan.apps.ocp4.palmeto.org/version; done \
+    | cut -d' ' -f1 | sort | uniq -c
+```
+
+Expected output
+<pre>
+route.route.openshift.io/hello backends updated
+NAME          KIND     TO           WEIGHT
+routes/hello  Service  hello-blue   90 (90%)
+routes/hello  Service  hello-green  10 (10%)
+     91 v1
+      9 v2
+route.route.openshift.io/hello backends updated
+     52 v1
+     48 v2
+route.route.openshift.io/hello backends updated
+    100 v2
+</pre>
+
+See the weights in the Route itself
+```
+oc get route hello -o jsonpath='{.spec.to}{"\n"}{.spec.alternateBackends}{"\n"}'
+```
+
+Expected output
+<pre>
+{"kind":"Service","name":"hello-blue","weight":0}
+[{"kind":"Service","name":"hello-green","weight":100}]
+</pre>
+
+Note
+<pre>
+- oc set route-backends writes spec.to and spec.alternateBackends with a weight each
+- Counts land near the weights, not exactly on them. Use 100 or more requests to see the split
+- Rollback at any point: oc set route-backends hello hello-blue=100 hello-green=0
+- A canary needs a signal: error rate, latency or logs of the green pods before each raise
+</pre>
+
+#### 7. A/B Deployment
+Two versions live at the same time, and each user stays on one of them, so you can compare
+how the groups behave. The router sets a cookie that pins a user to the pod that served them.
+Name the cookie ab_group and split 50/50
+```
+oc set route-backends hello hello-blue=50 hello-green=50
+oc annotate route hello router.openshift.io/cookie_name=ab_group
+sleep 5
+for user in alice bob carol dave; do
+    for i in 1 2 3; do
+        echo -n "$user "
+        curl -s -b $user.txt -c $user.txt http://hello-jegan.apps.ocp4.palmeto.org/version
+    done
+done
+grep -o 'ab_group.*' alice.txt
+```
+
+Expected output
+<pre>
+route.route.openshift.io/hello backends updated
+route.route.openshift.io/hello annotated
+alice v2 hello-green-7b9c6d5f4-q8w2e
+alice v2 hello-green-7b9c6d5f4-q8w2e
+alice v2 hello-green-7b9c6d5f4-q8w2e
+bob v1 hello-blue-5f7d8c9b6-h4j8k
+bob v1 hello-blue-5f7d8c9b6-h4j8k
+bob v1 hello-blue-5f7d8c9b6-h4j8k
+carol v1 hello-blue-5f7d8c9b6-x2m7p
+carol v1 hello-blue-5f7d8c9b6-x2m7p
+carol v1 hello-blue-5f7d8c9b6-x2m7p
+dave v2 hello-green-7b9c6d5f4-r5t9n
+dave v2 hello-green-7b9c6d5f4-r5t9n
+dave v2 hello-green-7b9c6d5f4-r5t9n
+ab_group	8a1f3c9e0b7d42e5a6c1f08d93b2e7a4
+</pre>
+
+Give testers their own URL straight to version B
+```
+oc expose svc/hello-green --name=hello-beta
+curl -s http://hello-beta-jegan.apps.ocp4.palmeto.org/version
+```
+
+Expected output
+<pre>
+route.route.openshift.io/hello-beta exposed
+v2 hello-green-7b9c6d5f4-q8w2e
+</pre>
+
+Note
+<pre>
+- Canary asks "is the new version safe?"; A/B asks "which version works better?"
+- Each user keeps the same version while the cookie lives. Without a cookie (no -b) every
+  request is a new pick
+- A browser keeps the cookie the same way: open the URL in two private windows to see A and B
+- Routes split by weight and cookie only. To split by a header or a user group (for example
+  x-group: beta), use Gateway API HTTPRoute matches or OpenShift Service Mesh
+</pre>
+
+#### 8. Argo Rollouts Overview
+Argo Rollouts replaces a Deployment with a Rollout that runs the canary steps for you:
+set a weight, pause, check, go on. It needs the ADMIN setup. Check that you can use it
+```
+oc api-resources --api-group=argoproj.io | grep -w Rollout
+oc auth can-i create rollouts.argoproj.io
+oc argo rollouts version
+```
+
+Expected output
+<pre>
+rollouts     ro     argoproj.io/v1alpha1     true     Rollout
+yes
+kubectl-argo-rollouts: v1.8.x+...
+</pre>
+
+Create the Rollout with v1 (steps: 25%, pause until promoted, 50%, pause 30s, 100%),
+a Service and a Route for it
+```
+cd ~/openshift-dec-2026/Day4/Deployment-Strategies-hello-microservice-code
+oc apply -f openshift/hello-rollout.yaml
+oc create service clusterip hello-rollout --tcp=8080:8080
+oc expose svc/hello-rollout
+oc argo rollouts status hello-rollout --timeout=3m
+```
+
+Expected output
+<pre>
+rollout.argoproj.io/hello-rollout created
+service/hello-rollout created
+route.route.openshift.io/hello-rollout exposed
+Progressing - more replicas need to be updated
+...
+Healthy
+</pre>
+
+Release v2. The Rollout stops at step 1 (25%) and waits
+```
+oc argo rollouts set image hello-rollout hello-microservice=hello-microservice:v2
+sleep 40
+oc argo rollouts get rollout hello-rollout
+for i in $(seq 40); do curl -s http://hello-rollout-jegan.apps.ocp4.palmeto.org/version; done \
+    | cut -d' ' -f1 | sort | uniq -c
+```
+
+Expected output
+<pre>
+rollout "hello-rollout" image updated
+Name:            hello-rollout
+Namespace:       jegan
+Status:          Paused
+Message:         CanaryPauseStep
+Strategy:        Canary
+  Step:          1/5
+  SetWeight:     25
+  ActualWeight:  25
+Images:          hello-microservice:v1 (stable)
+                 hello-microservice:v2 (canary)
+Replicas:
+  Desired:       4
+  Current:       4
+  Updated:       1
+  Ready:         4
+  Available:     4
+...
+     31 v1
+      9 v2
+</pre>
+
+Promote: the Rollout goes on to 50%, waits 30 seconds by itself, then 100%
+```
+oc argo rollouts promote hello-rollout
+oc argo rollouts status hello-rollout --timeout=3m
+oc argo rollouts get rollout hello-rollout | head -12
+```
+
+Expected output
+<pre>
+rollout 'hello-rollout' promoted
+Progressing - more replicas need to be updated
+...
+Healthy
+Name:            hello-rollout
+Namespace:       jegan
+Status:          Healthy
+Strategy:        Canary
+  Step:          5/5
+  SetWeight:     100
+  ActualWeight:  100
+Images:          hello-microservice:v2 (stable)
+Replicas:
+  Desired:       4
+  Current:       4
+</pre>
+
+Note
+<pre>
+- Without a traffic router the weight is the share of pods: 1 of 4 pods = 25%
+- oc argo rollouts abort hello-rollout sends all pods back to the stable version
+- Argo Rollouts can also set OpenShift Route weights (the OpenShift route traffic plugin)
+  and check Prometheus metrics with an AnalysisTemplate, so the promote happens without you
+- The plugin also prints the ReplicaSets and pods as a tree; head -12 cuts that part
+- In a terminal the Status line also shows an icon
+</pre>
+
+#### Clean up
+```
+rm -f rolling.log recreate.log alice.txt bob.txt carol.txt dave.txt
 oc delete project jegan
 while oc get project jegan >/dev/null 2>&1; do sleep 5; done
 ```
