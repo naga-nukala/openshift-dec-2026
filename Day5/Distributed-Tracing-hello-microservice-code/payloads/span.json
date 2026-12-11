@@ -1,0 +1,23 @@
+{
+  "resourceSpans": [{
+    "resource": {
+      "attributes": [
+        { "key": "service.name", "value": { "stringValue": "curl-client" } }
+      ]
+    },
+    "scopeSpans": [{
+      "scope": { "name": "by-hand" },
+      "spans": [{
+        "traceId": "TRACE_ID",
+        "spanId": "SPAN_ID",
+        "name": "hello-from-curl",
+        "kind": 3,
+        "startTimeUnixNano": "START",
+        "endTimeUnixNano": "END",
+        "attributes": [
+          { "key": "lab", "value": { "stringValue": "tracing" } }
+        ]
+      }]
+    }]
+  }]
+}

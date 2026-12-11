@@ -1,0 +1,24 @@
+# ADMIN: the ServiceMonitor, PodMonitor and PrometheusRule rights of the monitoring-edit
+# role, added to the admin role. Every trainee is admin of the project they create,
+# so they can create ServiceMonitors in project jegan each time it is created again.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: classroom-monitoring-edit
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+rules:
+- apiGroups:
+  - monitoring.coreos.com
+  resources:
+  - podmonitors
+  - prometheusrules
+  - servicemonitors
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch

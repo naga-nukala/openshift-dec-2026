@@ -1,0 +1,9 @@
+# A long-lived token for the service account grafana-reader.
+# OpenShift fills in the key "token" a few seconds after the Secret is created.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: grafana-reader-token
+  annotations:
+    kubernetes.io/service-account.name: grafana-reader
+type: kubernetes.io/service-account-token

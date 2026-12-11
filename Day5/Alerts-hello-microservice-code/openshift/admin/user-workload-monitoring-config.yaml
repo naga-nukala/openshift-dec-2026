@@ -1,0 +1,15 @@
+# ADMIN: turns on the Alertmanager of the user workload stack, and lets projects
+# route their own alerts with AlertmanagerConfig.
+# Only if this ConfigMap does not exist yet. If it exists, edit it and add the
+# alertmanager lines instead: oc create fails with AlreadyExists, oc apply would
+# replace the other settings in config.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: user-workload-monitoring-config
+  namespace: openshift-user-workload-monitoring
+data:
+  config.yaml: |
+    alertmanager:
+      enabled: true
+      enableAlertmanagerConfig: true

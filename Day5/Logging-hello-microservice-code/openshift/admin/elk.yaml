@@ -1,0 +1,137 @@
+# ADMIN: a small Elasticsearch + Kibana for the "Forwarding logs to ELK" step (classroom only).
+#   one Elasticsearch node, security off (plain HTTP, no password), data in an emptyDir
+#   Kibana with a Route: http://kibana-elk.apps.ocp4.palmeto.org
+# Everyone who can reach elasticsearch.elk.svc:9200 can read and delete every index.
+# The ClusterLogForwarder writes application logs to the index app-<namespace>.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: elk
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: elasticsearch
+  namespace: elk
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: elasticsearch
+  template:
+    metadata:
+      labels:
+        app: elasticsearch
+    spec:
+      containers:
+      - name: elasticsearch
+        image: docker.elastic.co/elasticsearch/elasticsearch:8.19.26
+        env:
+        - name: discovery.type
+          value: single-node        # one node, skips the production bootstrap checks
+        - name: xpack.security.enabled
+          value: "false"
+        - name: node.store.allow_mmap
+          value: "false"            # no vm.max_map_count change needed on the node
+        - name: ES_JAVA_OPTS
+          value: -Xms1g -Xmx1g
+        ports:
+        - containerPort: 9200
+          name: http
+        readinessProbe:
+          httpGet:
+            path: /_cluster/health?local=true
+            port: 9200
+          initialDelaySeconds: 20
+        resources:
+          requests:
+            cpu: 250m
+            memory: 2Gi
+          limits:
+            memory: 2Gi
+        volumeMounts:
+        - name: data
+          mountPath: /usr/share/elasticsearch/data
+      volumes:
+      - name: data
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: elasticsearch
+  namespace: elk
+spec:
+  selector:
+    app: elasticsearch
+  ports:
+  - name: http
+    port: 9200
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kibana
+  namespace: elk
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kibana
+  template:
+    metadata:
+      labels:
+        app: kibana
+    spec:
+      containers:
+      - name: kibana
+        image: docker.elastic.co/kibana/kibana:8.19.26
+        env:
+        - name: ELASTICSEARCH_HOSTS
+          value: http://elasticsearch.elk.svc:9200
+        ports:
+        - containerPort: 5601
+          name: http
+        readinessProbe:
+          httpGet:
+            path: /api/status
+            port: 5601
+          initialDelaySeconds: 30
+        resources:
+          requests:
+            cpu: 250m
+            memory: 1Gi
+          limits:
+            memory: 1536Mi
+        volumeMounts:
+        - name: data
+          mountPath: /usr/share/kibana/data
+      volumes:
+      - name: data
+        emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kibana
+  namespace: elk
+spec:
+  selector:
+    app: kibana
+  ports:
+  - name: http
+    port: 5601
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: kibana
+  namespace: elk
+spec:
+  to:
+    kind: Service
+    name: kibana
+  port:
+    targetPort: http

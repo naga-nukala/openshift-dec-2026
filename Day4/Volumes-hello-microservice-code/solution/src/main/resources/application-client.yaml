@@ -1,0 +1,9 @@
+# Outgoing HTTPS calls: trust the internal CA in ${TLS_CA_FILE}
+spring:
+  ssl:
+    bundle:
+      pem:
+        ca-trust:
+          reload-on-update: true
+          truststore:
+            certificate: "file:${TLS_CA_FILE:/etc/tls/ca/ca.crt}"

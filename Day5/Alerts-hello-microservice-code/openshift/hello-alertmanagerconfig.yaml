@@ -1,0 +1,16 @@
+apiVersion: monitoring.coreos.com/v1beta1
+kind: AlertmanagerConfig
+metadata:
+  name: hello-routing
+spec:
+  route:
+    receiver: alert-sink
+    groupBy: [alertname]
+    groupWait: 10s
+    groupInterval: 30s
+    repeatInterval: 5m
+  receivers:
+  - name: alert-sink
+    webhookConfigs:
+    - url: http://alert-sink.PROJECT.svc:8080/alerts
+      sendResolved: true

@@ -1,0 +1,25 @@
+# ADMIN: the Grafana Operator resources, added to the admin role. Every trainee is admin
+# of the project they create, so they can create Grafana, GrafanaDatasource, GrafanaDashboard
+# and GrafanaFolder objects in project jegan each time it is created again.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: classroom-grafana-edit
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-admin: "true"
+rules:
+- apiGroups:
+  - grafana.integreatly.org
+  resources:
+  - grafanas
+  - grafanadatasources
+  - grafanadashboards
+  - grafanafolders
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch

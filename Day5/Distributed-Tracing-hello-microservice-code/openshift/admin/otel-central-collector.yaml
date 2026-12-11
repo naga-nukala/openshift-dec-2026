@@ -1,0 +1,71 @@
+# ADMIN: the class collector in tracing-system. Every trainee's collector sends here, without
+# a password (OTLP/gRPC on port 4317). This collector alone writes to Tempo, with the token
+# of its service account otel-classroom, into tenant dev.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: otel-classroom
+  namespace: tracing-system
+---
+# Write traces into tenant dev of the Tempo gateway
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: classroom-traces-write
+rules:
+- apiGroups:
+  - tempo.grafana.com
+  resources:
+  - dev
+  resourceNames:
+  - traces
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: classroom-traces-write
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: classroom-traces-write
+subjects:
+- kind: ServiceAccount
+  name: otel-classroom
+  namespace: tracing-system
+---
+apiVersion: opentelemetry.io/v1beta1
+kind: OpenTelemetryCollector
+metadata:
+  name: classroom
+  namespace: tracing-system
+spec:
+  mode: deployment
+  serviceAccount: otel-classroom
+  config:
+    extensions:
+      bearertokenauth:          # sends the service account token to the Tempo gateway
+        filename: /var/run/secrets/kubernetes.io/serviceaccount/token
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+    exporters:
+      otlp_http:
+        endpoint: https://tempo-classroom-gateway.tracing-system.svc:8080/api/traces/v1/dev
+        tls:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/service-ca.crt
+        auth:
+          authenticator: bearertokenauth
+        headers:
+          X-Scope-OrgID: dev    # the tenant name
+    service:
+      extensions: [bearertokenauth]
+      pipelines:
+        traces:
+          receivers: [otlp]
+          exporters: [otlp_http]

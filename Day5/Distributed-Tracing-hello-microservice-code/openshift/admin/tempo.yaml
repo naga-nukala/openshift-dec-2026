@@ -1,0 +1,31 @@
+# ADMIN: one Tempo for the whole class, in project tracing-system.
+# TempoMonolithic = all Tempo components in one pod (distributor, ingester, querier,
+# query frontend, compactor), traces on a 10Gi PersistentVolume of the default StorageClass.
+# multitenancy mode openshift adds a gateway in front of Tempo: it checks the OpenShift token
+# of every reader and writer. Tenant dev is the one tenant of the class.
+# query.rbac: a user sees all attributes only of spans from projects the user can see
+# (resource attribute k8s.namespace.name). Spans of other projects keep only their names.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tracing-system
+---
+apiVersion: tempo.grafana.com/v1alpha1
+kind: TempoMonolithic
+metadata:
+  name: classroom
+  namespace: tracing-system
+spec:
+  storage:
+    traces:
+      backend: pv
+      size: 10Gi
+  multitenancy:
+    enabled: true
+    mode: openshift
+    authentication:
+    - tenantName: dev
+      tenantId: "1610b0c3-c509-4592-a256-a1871353dbfa"
+  query:
+    rbac:
+      enabled: true

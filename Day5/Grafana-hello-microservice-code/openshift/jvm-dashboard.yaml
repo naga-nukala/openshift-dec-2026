@@ -1,0 +1,14 @@
+# Import "JVM (Micrometer)" from grafana.com by its ID. The operator downloads it.
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: jvm-micrometer
+spec:
+  instanceSelector:
+    matchLabels:
+      dashboards: hello
+  grafanaCom:
+    id: 4701
+  datasources:                 # the dashboard asks for DS_PROMETHEUS: give it ours
+  - inputName: DS_PROMETHEUS
+    datasourceName: OpenShift Monitoring

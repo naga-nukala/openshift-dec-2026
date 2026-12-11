@@ -1,0 +1,9 @@
+# ADMIN: the Distributed Tracing console plugin of the Cluster Observability Operator.
+# Adds Observe > Traces. It lists every TempoStack and TempoMonolithic with multitenancy.
+# The name must be distributed-tracing.
+apiVersion: observability.openshift.io/v1alpha1
+kind: UIPlugin
+metadata:
+  name: distributed-tracing
+spec:
+  type: DistributedTracing

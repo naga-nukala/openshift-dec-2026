@@ -1,0 +1,30 @@
+# ADMIN: the log store. One LokiStack named logging-loki in openshift-logging.
+#   size 1x.demo        smallest size, one pod per component. Fine for class, not supported for
+#                       production (1x.pico is the smallest supported size)
+#   storage.secret      the S3 bucket: Secret logging-loki-s3 (created before this)
+#   storageClassName    PVCs for the ingester, compactor and index gateway. sed puts the
+#                       default StorageClass in for STORAGECLASS
+#   retention 7 days    the compactor deletes older logs from the bucket
+#   tenants             openshift-logging: three tenants (application, infrastructure, audit),
+#                       access checked with OpenShift RBAC
+apiVersion: loki.grafana.com/v1
+kind: LokiStack
+metadata:
+  name: logging-loki
+  namespace: openshift-logging
+spec:
+  size: 1x.demo
+  storage:
+    schemas:
+    - version: v13
+      effectiveDate: "2024-10-01"
+    secret:
+      name: logging-loki-s3
+      type: s3
+  storageClassName: STORAGECLASS
+  limits:
+    global:
+      retention:
+        days: 7
+  tenants:
+    mode: openshift-logging

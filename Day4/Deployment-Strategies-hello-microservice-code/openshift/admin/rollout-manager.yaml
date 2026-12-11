@@ -1,0 +1,13 @@
+# ADMIN: one cluster-scoped Argo Rollouts controller for the whole classroom
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: argo-rollouts
+---
+apiVersion: argoproj.io/v1alpha1
+kind: RolloutManager
+metadata:
+  name: argo-rollouts
+  namespace: argo-rollouts
+spec:
+  namespaceScoped: false

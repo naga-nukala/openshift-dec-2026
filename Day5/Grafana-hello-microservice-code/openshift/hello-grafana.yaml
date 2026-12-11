@@ -1,0 +1,17 @@
+apiVersion: grafana.integreatly.org/v1beta1
+kind: Grafana
+metadata:
+  name: hello-grafana
+  labels:
+    dashboards: hello          # datasources and dashboards select this Grafana by this label
+spec:
+  config:
+    log:
+      mode: console
+    auth:
+      disable_login_form: "false"
+  route:                       # the operator creates the Route hello-grafana-route
+    spec:
+      tls:
+        termination: edge
+        insecureEdgeTerminationPolicy: Redirect

@@ -1,0 +1,24 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: hello-alerts
+spec:
+  groups:
+  - name: hello-microservice
+    rules:
+    - alert: HelloUnknownLanguage
+      expr: sum(increase(hello_greetings_total{lang="other"}[2m])) > 5
+      for: 1m
+      labels:
+        severity: warning
+      annotations:
+        summary: "{{ $value | humanize }} greetings in an unknown language in 2 minutes"
+        description: "Someone asks /greet for a language the app does not speak."
+    - alert: HelloMicroserviceDown
+      expr: absent(up{job="hello-metrics"} == 1)
+      for: 1m
+      labels:
+        severity: critical
+      annotations:
+        summary: "No hello-microservice pod is scraped"
+        description: "Prometheus has no healthy target for the Service hello-metrics."

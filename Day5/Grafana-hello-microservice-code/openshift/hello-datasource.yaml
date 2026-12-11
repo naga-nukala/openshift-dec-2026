@@ -1,0 +1,29 @@
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDatasource
+metadata:
+  name: openshift-monitoring
+spec:
+  uid: openshift-monitoring
+  instanceSelector:
+    matchLabels:
+      dashboards: hello
+  valuesFrom:                  # put the token of the Secret into ${token} below
+  - targetPath: secureJsonData.httpHeaderValue1
+    valueFrom:
+      secretKeyRef:
+        name: grafana-reader-token
+        key: token
+  datasource:
+    name: OpenShift Monitoring
+    type: prometheus
+    access: proxy
+    url: https://thanos-querier.openshift-monitoring.svc:9092
+    isDefault: true
+    jsonData:
+      httpMethod: GET                           # port 9092 answers GET only
+      httpHeaderName1: Authorization
+      customQueryParameters: namespace=PROJECT  # sed puts your project name here
+      tlsSkipVerify: true
+      timeInterval: 15s                         # the ServiceMonitor scrape interval
+    secureJsonData:
+      httpHeaderValue1: "Bearer ${token}"

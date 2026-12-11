@@ -1,0 +1,111 @@
+# ADMIN, option A: a small S3 object store for Loki, inside the cluster (classroom only).
+# MinIO no longer publishes free images on Docker Hub or quay.io (October 2025).
+# Chainguard builds a free one from the MinIO source: cgr.dev/chainguard/minio.
+# One pod, one 20Gi PVC on the default StorageClass, no TLS.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: minio
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: minio-root
+  namespace: minio
+stringData:
+  MINIO_ROOT_USER: loki
+  MINIO_ROOT_PASSWORD: classroom-loki-2026
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: minio-data
+  namespace: minio
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minio
+  namespace: minio
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: minio
+  template:
+    metadata:
+      labels:
+        app: minio
+    spec:
+      containers:
+      - name: minio
+        image: cgr.dev/chainguard/minio:latest
+        args: ["server", "/data", "--console-address", ":9001"]
+        envFrom:
+        - secretRef:
+            name: minio-root
+        ports:
+        - containerPort: 9000
+          name: s3
+        - containerPort: 9001
+          name: console
+        readinessProbe:
+          httpGet:
+            path: /minio/health/ready
+            port: 9000
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            memory: 1Gi
+        volumeMounts:
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: minio-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+  namespace: minio
+spec:
+  selector:
+    app: minio
+  ports:
+  - name: s3
+    port: 9000
+  - name: console
+    port: 9001
+---
+# Create the bucket "loki" once MinIO answers. MC_HOST_local holds the address and the keys.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: create-bucket
+  namespace: minio
+spec:
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: mc
+        image: cgr.dev/chainguard/minio-client:latest
+        args: ["mb", "--ignore-existing", "local/loki"]
+        env:
+        - name: HOME
+          value: /tmp
+        - name: MC_HOST_local
+          value: http://loki:classroom-loki-2026@minio.minio.svc:9000

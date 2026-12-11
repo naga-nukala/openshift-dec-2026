@@ -1,0 +1,13 @@
+# Outgoing mTLS calls: trust the internal CA and present
+# the client certificate in ${TLS_CLIENT_DIR}
+spring:
+  ssl:
+    bundle:
+      pem:
+        mtls-client:
+          reload-on-update: true
+          keystore:
+            certificate: "file:${TLS_CLIENT_DIR:/etc/tls/client}/tls.crt"
+            private-key: "file:${TLS_CLIENT_DIR:/etc/tls/client}/tls.key"
+          truststore:
+            certificate: "file:${TLS_CA_FILE:/etc/tls/ca/ca.crt}"

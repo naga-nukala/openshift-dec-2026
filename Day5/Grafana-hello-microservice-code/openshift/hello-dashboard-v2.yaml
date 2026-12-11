@@ -1,0 +1,259 @@
+# Version 2 of the custom dashboard: one more panel, Unknown languages (gauge).
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: hello-microservice
+spec:
+  instanceSelector:
+    matchLabels:
+      dashboards: hello
+  folderRef: hello-folder      # the GrafanaFolder of this lab
+  resyncPeriod: 30s            # the operator checks the dashboard every 30s (default 10m)
+  json: |
+    {
+      "uid": "hello-microservice",
+      "title": "Hello microservice",
+      "tags": [
+        "hello"
+      ],
+      "time": {
+        "from": "now-30m",
+        "to": "now"
+      },
+      "refresh": "30s",
+      "schemaVersion": 39,
+      "templating": {
+        "list": [
+          {
+            "name": "lang",
+            "label": "Language",
+            "type": "query",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "openshift-monitoring"
+            },
+            "query": {
+              "query": "label_values(hello_greetings_total, lang)",
+              "refId": "lang"
+            },
+            "definition": "label_values(hello_greetings_total, lang)",
+            "refresh": 2,
+            "includeAll": true,
+            "multi": true,
+            "current": {
+              "text": "All",
+              "value": "$__all"
+            }
+          }
+        ]
+      },
+      "panels": [
+        {
+          "id": 1,
+          "title": "Greetings per second by language",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "openshift-monitoring"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 16,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "openshift-monitoring"
+              },
+              "expr": "sum by (lang) (rate(hello_greetings_total{lang=~\"$lang\"}[1m]))",
+              "legendFormat": "{{lang}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 2,
+          "title": "Greetings in the last 15 minutes",
+          "type": "bargauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "openshift-monitoring"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 0,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "openshift-monitoring"
+              },
+              "expr": "sum by (lang) (increase(hello_greetings_total{lang=~\"$lang\"}[15m]))",
+              "legendFormat": "{{lang}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 3,
+          "title": "/work p95",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "openshift-monitoring"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 8,
+            "w": 8,
+            "h": 6
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "openshift-monitoring"
+              },
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(hello_work_seconds_bucket[2m])))"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 4,
+          "title": "/work calls per second",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "openshift-monitoring"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 8,
+            "w": 8,
+            "h": 6
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "openshift-monitoring"
+              },
+              "expr": "sum(rate(hello_work_seconds_count[1m]))"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "reqps"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 5,
+          "title": "Pods scraped",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "openshift-monitoring"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 8,
+            "w": 8,
+            "h": 6
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "openshift-monitoring"
+              },
+              "expr": "count(up{job=\"hello-metrics\"} == 1)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 6,
+          "title": "Unknown languages, last 5 minutes",
+          "type": "gauge",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "openshift-monitoring"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 14,
+            "w": 8,
+            "h": 6
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "prometheus",
+                "uid": "openshift-monitoring"
+              },
+              "expr": "sum(increase(hello_greetings_total{lang=\"other\"}[5m]))"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0,
+              "max": 100,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 5
+                  },
+                  {
+                    "color": "red",
+                    "value": 50
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          }
+        }
+      ]
+    }

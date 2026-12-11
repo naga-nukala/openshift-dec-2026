@@ -1,0 +1,21 @@
+# HTTPS on 8443 with the certificate and key in ${TLS_DIR}
+server:
+  port: 8443
+  ssl:
+    bundle: server
+
+spring:
+  ssl:
+    bundle:
+      pem:
+        server:
+          reload-on-update: true
+          keystore:
+            certificate: "file:${TLS_DIR:/etc/tls/server}/tls.crt"
+            private-key: "file:${TLS_DIR:/etc/tls/server}/tls.key"
+
+# Actuator on 8081 would inherit server.ssl: keep it plain HTTP for the probes
+management:
+  server:
+    ssl:
+      enabled: false

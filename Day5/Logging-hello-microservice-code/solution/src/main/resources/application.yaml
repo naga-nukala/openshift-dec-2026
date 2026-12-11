@@ -1,0 +1,44 @@
+spring:
+  application:
+    name: hello-microservice
+  config:
+    # Files under /etc/secrets/ become properties: /etc/secrets/db/password -> db.password
+    import: "optional:configtree:/etc/secrets/"
+  cloud:
+    vault:
+      # Off until Step 9 turns it on with SPRING_CLOUD_VAULT_ENABLED=true
+      enabled: false
+  lifecycle:
+    # How long in-flight requests get to finish after SIGTERM (default 30s)
+    timeout-per-shutdown-phase: 20s
+
+server:
+  shutdown: graceful   # the default since Spring Boot 3.4; written here to be explicit
+
+management:
+  server:
+    port: 8081
+  endpoints:
+    web:
+      exposure:
+        include: health,info,refresh,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}   # one label on every metric
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true             # buckets for histogram_quantile()
+  endpoint:
+    health:
+      show-details: always      # classroom only: shows every indicator's status
+      probes:
+        enabled: true
+        add-additional-paths: true   # /livez and /readyz on the main port 8080
+      group:
+        readiness:
+          include: readinessState,downstream
+        liveness:
+          include: livenessState
+        dependencies:
+          include: downstream,diskSpace
+          show-details: always

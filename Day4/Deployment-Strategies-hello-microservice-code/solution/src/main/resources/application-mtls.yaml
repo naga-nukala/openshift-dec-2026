@@ -1,0 +1,13 @@
+# Add to the tls profile: every client must present a certificate
+# signed by a CA in ${TLS_CA_FILE}
+server:
+  ssl:
+    client-auth: need
+
+spring:
+  ssl:
+    bundle:
+      pem:
+        server:
+          truststore:
+            certificate: "file:${TLS_CA_FILE:/etc/tls/ca/ca.crt}"

@@ -1,0 +1,12 @@
+# ADMIN: turns on monitoring for user-defined projects.
+# Only if this ConfigMap does not exist yet. If it exists, edit it and add the
+# enableUserWorkload line instead: oc create fails with AlreadyExists, oc apply would
+# replace the other settings in config.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-monitoring-config
+  namespace: openshift-monitoring
+data:
+  config.yaml: |
+    enableUserWorkload: true

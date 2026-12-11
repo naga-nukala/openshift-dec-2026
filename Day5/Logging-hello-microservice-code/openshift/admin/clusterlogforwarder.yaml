@@ -1,0 +1,57 @@
+# ADMIN: what Vector collects and where it sends it. The operator runs Vector as a DaemonSet
+# named collector, one pod on every node, with the service account collector.
+#   pipeline logs-to-loki            application + infrastructure logs -> LokiStack
+#   pipeline apps-to-elasticsearch   application logs (not elk, minio) -> Elasticsearch,
+#                                    JSON lines parsed into the field "structured"
+apiVersion: observability.openshift.io/v1
+kind: ClusterLogForwarder
+metadata:
+  name: collector
+  namespace: openshift-logging
+spec:
+  serviceAccount:
+    name: collector
+  inputs:
+  - name: classroom-apps
+    type: application
+    application:
+      excludes:                 # do not send the log stores' own logs to Elasticsearch
+      - namespace: elk
+      - namespace: minio
+  filters:
+  - name: parse-json
+    type: parse                 # a JSON log line becomes the object "structured"
+  outputs:
+  - name: default-lokistack
+    type: lokiStack
+    lokiStack:
+      target:
+        name: logging-loki
+        namespace: openshift-logging
+      authentication:
+        token:
+          from: serviceAccount
+    tls:
+      ca:
+        configMapName: openshift-service-ca.crt
+        key: service-ca.crt
+  - name: elasticsearch
+    type: elasticsearch
+    elasticsearch:
+      url: http://elasticsearch.elk.svc:9200
+      version: 8
+      index: app-{.kubernetes.namespace_name||"none"}   # one index per project: app-jegan
+  pipelines:
+  - name: logs-to-loki
+    inputRefs:
+    - application
+    - infrastructure
+    outputRefs:
+    - default-lokistack
+  - name: apps-to-elasticsearch
+    inputRefs:
+    - classroom-apps
+    filterRefs:
+    - parse-json
+    outputRefs:
+    - elasticsearch
