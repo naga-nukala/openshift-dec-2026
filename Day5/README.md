@@ -30,22 +30,6 @@ OpenShift ships two Prometheus stacks. The platform one (openshift-monitoring) i
 scrapes the cluster. The user workload one scrapes your apps. It is off until this ConfigMap turns it on
 ```
 oc login -u kubeadmin --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
-
-cat <<'EOF' | oc create -f -
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: cluster-monitoring-config
-  namespace: openshift-monitoring
-data:
-  config.yaml: |
-    enableUserWorkload: true
-EOF
-until oc -n openshift-user-workload-monitoring get pod prometheus-user-workload-0 >/dev/null 2>&1; do
-    sleep 10; done
-oc -n openshift-user-workload-monitoring wait --for=condition=Ready pod --all --timeout=300s
-oc -n openshift-user-workload-monitoring get pods
-
 cd ~/openshift-dec-2026/Day5/Monitoring-Prometheus-hello-microservice-code/openshift
 oc -n openshift-monitoring get configmap cluster-monitoring-config -o yaml
 oc create -f admin/cluster-monitoring-config.yaml
@@ -595,9 +579,29 @@ By default, alerts from user projects go to the platform Alertmanager, and proje
 their own receivers. This ConfigMap starts a separate Alertmanager for user projects, and lets each
 project route its alerts with an AlertmanagerConfig
 ```
-oc -n openshift-user-workload-monitoring get configmap user-workload-monitoring-config -o yaml
-oc create -f admin/user-workload-monitoring-config.yaml
 UWM=openshift-user-workload-monitoring
+oc -n $UWM get configmap user-workload-monitoring-config -o jsonpath='{.data.config\.yaml}'
+```
+
+Expected output
+<pre>
+(no output: the ConfigMap is empty)
+</pre>
+
+Note
+<pre>
+- Once monitoring for user-defined projects is on, the cluster monitoring operator creates this
+  ConfigMap with no data, so oc create would answer AlreadyExists: use oc apply
+- Prints settings (for example retention or alertmanager lines)? Do not apply over them: run
+  oc -n openshift-user-workload-monitoring edit configmap user-workload-monitoring-config
+  and add the alertmanager block of admin/user-workload-monitoring-config.yaml under config.yaml: |
+  Then go on with the until line below
+- Error NotFound: oc apply creates the ConfigMap
+</pre>
+
+Empty or NotFound: apply the file, and wait for the Alertmanager pods
+```
+oc apply -f admin/user-workload-monitoring-config.yaml
 until oc -n $UWM get pod alertmanager-user-workload-0 >/dev/null 2>&1; do sleep 10; done
 oc -n $UWM wait --for=condition=Ready pod --all --timeout=300s
 oc -n $UWM get pods -l app.kubernetes.io/name=alertmanager
@@ -605,8 +609,9 @@ oc -n $UWM get pods -l app.kubernetes.io/name=alertmanager
 
 Expected output
 <pre>
-Error from server (NotFound): configmaps "user-workload-monitoring-config" not found
-configmap/user-workload-monitoring-config created
+Warning: resource configmaps/user-workload-monitoring-config is missing the
+kubectl.kubernetes.io/last-applied-configuration annotation ... patched automatically.
+configmap/user-workload-monitoring-config configured
 pod/alertmanager-user-workload-0 condition met
 pod/alertmanager-user-workload-1 condition met
 pod/prometheus-operator-5d8b7c9f4-x2k7p condition met
@@ -618,13 +623,7 @@ alertmanager-user-workload-1   6/6     Running   0          70s
 
 Note
 <pre>
-- The first command shows whether the ConfigMap already exists. If it does (it holds other
-  settings such as retention), oc create answers AlreadyExists. Then do not replace it: run
-  oc -n openshift-user-workload-monitoring edit configmap user-workload-monitoring-config
-  and add under config.yaml: |
-    alertmanager:
-      enabled: true
-      enableAlertmanagerConfig: true
+- The warning is normal: the operator created the ConfigMap without oc apply
 - enabled: true starts alertmanager-user-workload. enableAlertmanagerConfig: true makes it read
   the AlertmanagerConfig objects of user projects
 - Silences live in this Alertmanager. Without a persistent volume they are lost when its pods
@@ -633,14 +632,16 @@ Note
 
 #### Troubleshooting
 <pre>
-- In case, you are not seeing alertmanager-user-workload-0 and alertmanager-user-workload-1 pods, run the command below
+- No alertmanager-user-workload-0 and alertmanager-user-workload-1 pods after 5 minutes? Check
+  that the ConfigMap now holds the alertmanager block, apply the file again if it does not, and
+  read the last lines of the monitoring operator's log
 </pre>
 
 ```
+oc -n $UWM get configmap user-workload-monitoring-config -o jsonpath='{.data.config\.yaml}'
 oc apply -f admin/user-workload-monitoring-config.yaml
-until oc -n $UWM get pod alertmanager-user-workload-0 >/dev/null 2>&1; do sleep 10; done
-oc -n $UWM wait --for=condition=Ready pod --all --timeout=300s
-oc -n $UWM get pods -l app.kubernetes.io/name=alertmanager
+oc -n openshift-monitoring logs deploy/cluster-monitoring-operator \
+    -c cluster-monitoring-operator | tail -20
 ```
 
 #### ADMIN - let trainees route alerts in their own projects
@@ -1165,7 +1166,7 @@ Note
 - The same in the web console: Operators > OperatorHub (newer consoles: Ecosystem > Software
   Catalog), search Grafana Operator, choose the Community one, Install. Update channel v5,
   Installation mode All namespaces on the cluster, Installed Namespace openshift-operators
-- Version 5.26.0 is the newest in the catalog as of December 2026. Yours may be newer
+- I used version 5.26.0, the newest in the catalog in December 2026. Yours may be newer
 - The operator needs internet access for two things: the Grafana image (docker.io/grafana/grafana)
   and dashboards imported by grafana.com ID (Step 3a). Without it, use a mirror for the image
   and skip Step 3a: Step 3b imports from a file
@@ -1295,6 +1296,8 @@ spec:
       mode: console
     auth:
       disable_login_form: "false"
+    plugins:
+      preinstall_auto_update: "false"   # keep the plugins in the image (Prometheus too)
   route:                       # the operator creates the Route hello-grafana-route
     spec:
       tls:
@@ -1341,6 +1344,10 @@ Note
 - Keep this terminal: GRAFANA and PASS are used again in Steps 2 to 4
 - Always use the full resource names (grafanas.grafana.integreatly.org and so on): with External
   Secrets installed (Vault lab), oc get grafana means its Grafana generator, not this Grafana
+- Since Grafana 13.2 Prometheus is a plugin that ships in the image, and Grafana tries to update
+  it from grafana.com at every start. The operator runs Grafana on a read-only file system, and
+  that update can leave Prometheus unregistered: the data source then answers "Plugin not
+  registered". preinstall_auto_update: "false" keeps the plugins of the image
 - The label dashboards: hello is how the other Grafana objects find this instance: each has
   instanceSelector matchLabels dashboards: hello
 - The operator owns the Deployment: change Grafana through the Grafana object, not with oc edit
@@ -1648,7 +1655,6 @@ oc delete project jegan
 while oc get project jegan >/dev/null 2>&1; do sleep 5; done
 ```
 
-
 ## Lab - Logging
 
 Note
@@ -1660,7 +1666,7 @@ Note
 - The app is the one from the Grafana lab plus one new class: LogController.java
   /order?item=book&qty=2  logs INFO "Order placed" (and WARN "Large order" when qty > 5)
   /fail                   logs ERROR "Payment failed" with a stack trace
-- YAML files are in openshift/admin/ (trainees only read them)
+- YAML files are in openshift/admin/. They are my setup files: you only read them
 </pre>
 
 Topics
@@ -1674,27 +1680,66 @@ Topics
 
 ## ADMIN - trainer setup, once per cluster
 
+#### ADMIN - check for a default StorageClass
+MinIO, the LokiStack and Tempo (Distributed Tracing lab) ask for PVCs. A PVC stays Pending unless
+the cluster has a default StorageClass. Check it before you install anything
+```
+oc login -u kubeadmin --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc get storageclass
+```
+
+Expected output
+<pre>
+NAME                  PROVISIONER   RECLAIMPOLICY   VOLUMEBINDINGMODE      ...
+STORAGECLASS (default)   ...        Delete          WaitForFirstConsumer   ...
+</pre>
+
+Note
+<pre>
+- One line must end in (default). Classes listed, but none marked: mark one with
+  oc patch storageclass NAME -p
+  '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+- "No resources found": the cluster has no storage provisioner. Install one first (LVM Storage,
+  an NFS provisioner or local-path, for example) and make its class the default. Do not go on
+  until this command shows a (default) line
+- The Volumes and Sidecar Containers labs (Day 4) need the same default StorageClass
+</pre>
+
 #### ADMIN - install the Loki, Logging and Cluster Observability operators
 Three operators from the Red Hat catalog. Loki Operator runs the log store, Red Hat OpenShift
 Logging runs the collector (Vector), Cluster Observability Operator adds Logs to the console
 ```
 oc login -u kubeadmin --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
 cd ~/openshift-dec-2026/Day5/Logging-hello-microservice-code/openshift
-oc get packagemanifest -n openshift-marketplace loki-operator cluster-logging \
-    cluster-observability-operator
-oc apply -f admin/logging-operators.yaml
-for ns in openshift-operators-redhat openshift-logging openshift-cluster-observability-operator; do
-    until oc -n $ns get csv -o name 2>/dev/null | grep -q .; do sleep 5; done
-    oc -n $ns wait --for=jsonpath='{.status.phase}'=Succeeded csv --all --timeout=600s; done
+oc get clusterversion
+PM='{.status.defaultChannel}: {.status.channels[*].name}'
+oc get packagemanifest loki-operator -n openshift-marketplace -o jsonpath="$PM"; echo
+oc get packagemanifest cluster-logging -n openshift-marketplace -o jsonpath="$PM"; echo
+CH=$(oc get packagemanifest cluster-logging -n openshift-marketplace \
+    -o jsonpath='{.status.defaultChannel}')
+echo $CH
+sed "s/LOGGING_CHANNEL/$CH/" admin/logging-operators.yaml | oc apply -f -
+```
+
+Wait for each operator. The loop prints the Subscription's error, if any, every 10 seconds.
+Ctrl+C if it repeats (see the note)
+```
+FAIL='{.status.conditions[?(@.type=="ResolutionFailed")].message}'
+for s in openshift-operators-redhat:loki-operator openshift-logging:cluster-logging \
+    openshift-cluster-observability-operator:cluster-observability-operator; do
+    NS=${s%:*}; SUB=${s#*:}
+    until oc -n $NS get sub $SUB -o jsonpath='{.status.installedCSV}' | grep -q .; do
+        oc -n $NS get sub $SUB -o jsonpath="$FAIL"; echo; sleep 10; done; done
 oc get csv -n openshift-logging | grep -E 'NAME|loki|logging|observability'
 ```
 
 Expected output
 <pre>
-NAME                             CATALOG             AGE
-cluster-logging                  Red Hat Operators   12d
-cluster-observability-operator   Red Hat Operators   12d
-loki-operator                    Red Hat Operators   12d
+NAME      VERSION   AVAILABLE   PROGRESSING   SINCE   STATUS
+version   5.0.3     True        False         3d3h    Cluster version is 5.0.3
+alpha: alpha stable-6.6 stable-6.7
+stable-6.7: stable-6.6 stable-6.7
+stable-6.7
 namespace/openshift-operators-redhat created
 operatorgroup.operators.coreos.com/loki-operator created
 subscription.operators.coreos.com/loki-operator created
@@ -1704,13 +1749,14 @@ subscription.operators.coreos.com/cluster-logging created
 namespace/openshift-cluster-observability-operator created
 operatorgroup.operators.coreos.com/cluster-observability-operator created
 subscription.operators.coreos.com/cluster-observability-operator created
-clusterserviceversion.operators.coreos.com/loki-operator.v6.6.1 condition met
-clusterserviceversion.operators.coreos.com/cluster-logging.v6.6.1 condition met
-clusterserviceversion.operators.coreos.com/cluster-observability-operator.v1.4.0 condition met
+</pre>
+
+Expected output (after 1 to 3 minutes)
+<pre>
 NAME                                     DISPLAY                          VERSION   ...  PHASE
-cluster-logging.v6.6.1                   Red Hat OpenShift Logging        6.6.1     ...  Succeeded
+cluster-logging.v6.7.0                   Red Hat OpenShift Logging        6.7.0     ...  Succeeded
 cluster-observability-operator.v1.4.0    Cluster Observability Operator   1.4.0     ...  Succeeded
-loki-operator.v6.6.1                     Loki Operator                    6.6.1     ...  Succeeded
+loki-operator.v6.7.0                     Loki Operator                    6.7.0     ...  Succeeded
 </pre>
 
 Note
@@ -1719,10 +1765,12 @@ Note
   Catalog). Loki Operator: namespace openshift-operators-redhat. Red Hat OpenShift Logging:
   namespace openshift-logging. Cluster Observability Operator: its suggested namespace
 - Choose the Red Hat ones (catalog redhat-operators), not the Community Loki Operator
-- Channel stable-6.6 is the newest in December 2026. If the Subscription stays without a CSV,
-  check the channel: oc get packagemanifest cluster-logging -n openshift-marketplace
-  -o jsonpath='{.status.defaultChannel}' and change it in logging-operators.yaml
-- The Loki and Logging operators must have the same version (both 6.6)
+- Loki and Logging must use the same stable-6.x channel. The sed takes the default channel of
+  cluster-logging (stable-6.7 on OpenShift 5.0) for both. Do not use loki-operator's alpha channel
+- The loop prints "no operators found in channel ...": that channel is not in the catalog. Pick
+  one that both lists above show, and patch: oc -n openshift-operators-redhat patch sub
+  loki-operator --type=merge -p '{"spec":{"channel":"stable-6.7"}}' (same for cluster-logging
+  in openshift-logging)
 - Copied CSVs show up in every namespace, so the last command lists all three from one project
 </pre>
 
@@ -1730,7 +1778,6 @@ Note
 Loki keeps log chunks and its index in an S3 bucket, not on a disk. This cluster is on-prem, so
 the bucket comes from inside the cluster. Option A: a small MinIO, one pod and one PVC
 ```
-oc get storageclass
 oc apply -f admin/minio.yaml
 oc -n minio rollout status deploy/minio --timeout=300s
 oc -n minio wait --for=condition=Complete job/create-bucket --timeout=300s
@@ -1739,8 +1786,6 @@ oc -n minio logs job/create-bucket
 
 Expected output
 <pre>
-NAME                 PROVISIONER   RECLAIMPOLICY   VOLUMEBINDINGMODE      ...
-lvms-vg1 (default)   topolvm.io    Delete          WaitForFirstConsumer   ...
 namespace/minio created
 secret/minio-root created
 persistentvolumeclaim/minio-data created
@@ -1770,8 +1815,7 @@ secret/logging-loki-s3 created
 
 Note
 <pre>
-- One StorageClass must be marked (default). None: oc patch storageclass NAME -p
-  '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+- minio-data stays Pending: no default StorageClass (first ADMIN step)
 - MinIO stopped publishing free images on Docker Hub and quay.io in October 2025. The YAML uses
   Chainguard's free build of it (cgr.dev/chainguard/minio:latest). Classroom only: one pod, no TLS,
   password in a file
@@ -1817,7 +1861,7 @@ storage-logging-loki-index-gateway-0    Bound    pvc-...    10Gi       RWO      
 storage-logging-loki-ingester-0         Bound    pvc-...    10Gi       RWO            lvms-vg1
 wal-logging-loki-ingester-0             Bound    pvc-...    10Gi       RWO            lvms-vg1
 NAME           HOST/PORT                                                 PATH   SERVICES ...
-logging-loki   logging-loki-openshift-logging.apps.ocp4.palmeto.org             logging-loki-gateway-http ...
+logging-loki   logging-loki-openshift-logging.apps.ocp4.palmeto.org          logging-loki-gateway-...
 </pre>
 
 Note
@@ -2063,7 +2107,7 @@ OpenShift Logging keeps logs after the pod is gone, in one place for all pods an
              audit          = API server and node audit logs (not collected in class)
 </pre>
 
-Look at the setup. The trainer gave everyone read access to openshift-logging
+Look at the setup. I gave everyone read access to openshift-logging
 ```
 oc -n openshift-logging get clusterlogforwarder,lokistack
 oc -n openshift-logging get ds collector
@@ -2107,14 +2151,23 @@ Route with your own token: the application tenant, your project only
 ```
 LOKI=https://logging-loki-openshift-logging.apps.ocp4.palmeto.org/api/logs/v1/application
 AUTH="Authorization: Bearer $(oc whoami -t)"
-curl -sk -H "$AUTH" "$LOKI/loki/api/v1/labels" | jq -c .data
+curl -sk -H "$AUTH" "$LOKI/loki/api/v1/labels" | jq -r '.data[]'
 curl -sk -H "$AUTH" -G "$LOKI/loki/api/v1/label/kubernetes_pod_name/values" \
     --data-urlencode 'query={kubernetes_namespace_name="jegan"}' | jq -r '.data[]'
 ```
 
 Expected output
 <pre>
-["k8s_container_name","k8s_namespace_name","k8s_node_name","k8s_pod_name","kubernetes_container_name","kubernetes_host","kubernetes_namespace_name","kubernetes_pod_name","log_type","openshift_log_type"]
+k8s_container_name
+k8s_namespace_name
+k8s_node_name
+k8s_pod_name
+kubernetes_container_name
+kubernetes_host
+kubernetes_namespace_name
+kubernetes_pod_name
+log_type
+openshift_log_type
 hello-microservice-1-build
 hello-microservice-5c8d7b9f6d-k2x7q
 hello-microservice-5c8d7b9f6d-pz6tn
@@ -2173,7 +2226,7 @@ Expected output
 2026-12-11T09:20:15.533Z  WARN 1 --- [hello-microservice] [nio-8080-exec-4] com.example.springboot.LogController     : Large order
 2026-12-11T09:20:09.520Z  WARN 1 --- [hello-microservice] [nio-8080-exec-1] com.example.springboot.LogController     : Large order
 2026-12-11T09:20:03.509Z  WARN 1 --- [hello-microservice] [nio-8080-exec-8] com.example.springboot.LogController     : Large order
-	at org.apache.catalina.core.ErrorReportValve.invoke(ErrorReportValve.java:86) ~[tomcat-embed-core-11.0.27.jar!/:11.0.27]
+	at org.apache.catalina.core.ErrorReportValve.invoke(ErrorReportValve.java:86) ~[...]
 2026-12-11T09:19:21.418Z ERROR 1 --- [hello-microservice] [nio-8080-exec-6] com.example.springboot.LogController     : Payment failed
 </pre>
 
@@ -2228,9 +2281,9 @@ Open https://console-openshift-console.apps.ocp4.palmeto.org, log in as jegan, p
 5. Filter drop-down Content, type Payment failed, Enter. Then clear it, set Pods > the pod you
    deleted in Step 1 (its name is in $POD): its logs, up to the graceful shutdown
 6. Show Resources: namespace, pod and container on every line. Click a line to see all fields
-7. Show Query: the LogQL the filters built. Replace it with
+7. Show Query: the LogQL the filters built. Replace it with this query and click Run Query.
+   Same answer as the curl in Step 2
      { kubernetes_namespace_name="jegan" } | json | level="warn" |= "Large order"
-   and click Run Query. Same answer as the curl in Step 2
 8. Show Histogram: lines per minute, colored by severity. Export as CSV saves what you see
 </pre>
 
@@ -2239,7 +2292,7 @@ Note
 - Observe > Logs is in the Administrator view. In consoles that still have a Developer view:
   Observe > Logs tab, scoped to the current project
 - "You do not have permission to view logs in the selected namespace": a namespace you have no
-  role in, or the trainer's ADMIN role (classroom-logging-application-view) is missing
+  role in, or my ADMIN role (classroom-logging-application-view) is missing: tell me
 - The Tenant drop-down shows application. infrastructure and audit need cluster-wide roles
 - Streaming (Start streaming) shows new lines as they arrive, like oc logs -f, from Loki
 </pre>
@@ -2311,8 +2364,8 @@ Note
   http, otlp... Add an output, add a pipeline
 - The index keeps your logs from every lab since the forwarder was created, so counts are
   higher than this lab's traffic
-- Classroom only: no security, every trainee can read every index. The trainer deletes the
-  indices after class (ADMIN clean up at the end)
+- Classroom only: no security, every trainee can read every index. I delete the indices
+  after class (ADMIN clean up at the end)
 </pre>
 
 #### 5. Structured JSON Logging in Spring Boot
@@ -2458,7 +2511,7 @@ Other formats: logstash (Logstash JSON) and gelf (Graylog) work the same way
 oc set env deploy/hello-microservice LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash
 oc rollout status deploy/hello-microservice
 sleep 20
-oc logs -l deployment=hello-microservice --tail=20 | grep '"Large order"' | tail -1
+oc logs -l deployment=hello-microservice --tail=20 | grep '"Large order"' | tail -1 | jq .
 oc set env deploy/hello-microservice LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
 ```
 
@@ -2466,20 +2519,29 @@ Expected output
 <pre>
 deployment.apps/hello-microservice updated
 deployment "hello-microservice" successfully rolled out
-{"@timestamp":"2026-12-11T09:31:20.873745714Z","@version":"1","message":"Large order","logger_name":"com.example.springboot.LogController","thread_name":"http-nio-8080-exec-3","level":"WARN","level_value":30000,"orderId":"ord-1002","qty":8}
+{
+  "@timestamp": "2026-12-11T09:31:20.873745714Z",
+  "@version": "1",
+  "message": "Large order",
+  "logger_name": "com.example.springboot.LogController",
+  "thread_name": "http-nio-8080-exec-3",
+  "level": "WARN",
+  "level_value": 30000,
+  "orderId": "ord-1002",
+  "qty": 8
+}
 deployment.apps/hello-microservice updated
 </pre>
 
 Note
 <pre>
-- Spring Boot 3.4 and newer: logging.structured.format.console = ecs, logstash or gelf. For a log
-  file: logging.structured.format.file. No Logback XML, no logstash-logback-encoder needed
-- In application.yaml it is
+- Spring Boot 3.4 and newer: logging.structured.format.console takes ecs, logstash or gelf. For a
+  log file: logging.structured.format.file No Logback XML, no logstash-logback-encoder needed
+- Here it is an environment variable, so you can switch without a rebuild. In application.yaml:
     logging:
       structured:
         format:
           console: ecs
-  Here it is an environment variable so you can switch without a rebuild
 - Key-value pairs (log.atInfo().addKeyValue(...)) and MDC entries become top-level JSON fields
 - More ECS settings: logging.structured.ecs.service.name, .version, .environment.
   logging.structured.json.exclude / .include / .rename / .add change the fields
@@ -2500,7 +2562,7 @@ while oc get project jegan >/dev/null 2>&1; do sleep 5; done
 Note
 <pre>
 - Loki keeps your logs 7 days (LokiStack retention). The index app-jegan stays in Elasticsearch
-  until the trainer deletes it
+  until I delete it
 </pre>
 
 #### ADMIN - clean up after class
@@ -2540,7 +2602,7 @@ Note
     hello-frontend  /checkout?item=book&qty=2  works out a price (its own span checkout.price),
                                                then calls /order on hello-backend
     hello-backend   /order                     logs "Order placed" (Logging lab)
-- YAML files are in openshift/ (admin/ for the trainer), the hand-made span is in payloads/
+- YAML files are in openshift/ (admin/ holds my setup files), the hand-made span is in payloads/
 </pre>
 
 Topics
@@ -2594,7 +2656,7 @@ Note
 - The same in the web console: Operators > OperatorHub (newer consoles: Ecosystem > Software
   Catalog). Red Hat build of OpenTelemetry and Tempo Operator, both from Red Hat, channel
   stable, the namespaces they suggest. Not the Community OpenTelemetry Operator
-- The Day 5 trainer setup may have installed them already: then the CSVs are just listed
+- Already installed (an earlier class setup): then the CSVs are just listed
 - No cluster-observability-operator line: do the first ADMIN step of the Logging lab
 - Copied CSVs show up in every namespace, so the last command lists all three from one project
 </pre>
@@ -2602,8 +2664,9 @@ Note
 #### ADMIN - create Tempo
 One Tempo for the class: a TempoMonolithic in project tracing-system. All Tempo components in one
 pod, traces on a 10Gi disk, and a gateway that checks the OpenShift token of every reader and
-writer. Needs a default StorageClass (see the Logging lab)
+writer. The PVC needs a default StorageClass: the first line must print one
 ```
+oc get storageclass | grep '(default)'
 cat admin/tempo.yaml
 oc apply -f admin/tempo.yaml
 oc -n tracing-system wait --for=condition=Ready tempomonolithic/classroom --timeout=600s
@@ -2613,6 +2676,7 @@ oc -n tracing-system get svc tempo-classroom-gateway
 
 Expected output
 <pre>
+STORAGECLASS (default)   ...
 ...
 namespace/tracing-system created
 tempomonolithic.tempo.grafana.com/classroom created
@@ -2624,7 +2688,7 @@ NAME                      READY   STATUS    RESTARTS   AGE
 pod/tempo-classroom-0     3/3     Running   0          2m
 
 NAME                                                    STATUS   ...  CAPACITY   STORAGECLASS
-persistentvolumeclaim/tempo-storage-tempo-classroom-0   Bound    ...  10Gi       lvms-vg1
+persistentvolumeclaim/tempo-storage-tempo-classroom-0   Bound    ...  10Gi       STORAGECLASS
 NAME                      TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)
 tempo-classroom-gateway   ClusterIP   172.30.88.14    <none>        8080/TCP,8081/TCP,3200/TCP,...
 </pre>
@@ -2641,7 +2705,7 @@ Note
 - No object storage needed: backend pv keeps the trace blocks on the PVC. For a production size
   use a TempoStack with S3 (the Logging lab's MinIO works, with its own bucket)
 - Not Ready: oc -n tracing-system get tempomonolithic classroom -o yaml, read status.conditions.
-  Typical: PVC Pending (no default StorageClass)
+  Typical: PVC Pending (no default StorageClass, see the first ADMIN step of the Logging lab)
 </pre>
 
 #### ADMIN - the class collector
@@ -2790,7 +2854,7 @@ Collector. A trace is one request; each step in it is a span
   collector hello (yours)         otlp -> resource processor -> debug + otlp_grpc exporters
         | OTLP/gRPC :4317
         v
-  collector classroom             tracing-system, the trainer's
+  collector classroom             tracing-system, my class collector
         | OTLP/HTTP + service account token, tenant dev
         v
   Tempo gateway -> Tempo          tracing-system: stores traces, answers queries (Step 3)
@@ -3117,8 +3181,8 @@ Note
 - The hand-made span of Step 1 is there too: Tempo does not care who wrote the OTLP
 - Path: /api/traces/v1/TENANT/tempo/api/... is the gateway; behind it the normal Tempo API:
   /api/v2/traces/ID, /api/search, /api/search/tags...
-- 401: token expired, oc login again and set AUTH again. 403: the trainer's ClusterRoleBinding
-  classroom-traces-read is missing
+- 401: token expired, oc login again and set AUTH again. 403: my ClusterRoleBinding
+  classroom-traces-read is missing: tell me
 </pre>
 
 Search with TraceQL. { } selects spans by their fields: resource.x (process), span.x (span
@@ -3251,7 +3315,7 @@ while oc get project jegan >/dev/null 2>&1; do sleep 5; done
 Note
 <pre>
 - Your traces stay in Tempo until the compactor deletes them (default retention 14 days, or when
-  the trainer removes Tempo)
+  I remove Tempo)
 </pre>
 
 #### ADMIN - clean up after class
@@ -3270,3 +3334,4 @@ opentelemetrycollector.opentelemetry.io "classroom" deleted
 tempomonolithic.tempo.grafana.com "classroom" deleted
 namespace "tracing-system" deleted
 </pre>
+
