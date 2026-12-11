@@ -1,14 +1,24 @@
 # Day 4
 
-## Lab - Troubleshooting - Project struct in Terminating state
+## Lab - Troubleshooting - Project stuck in Terminating state
+A project you deleted can hang in Terminating when a finalizer never finishes. Clear its
+finalizers (cluster-admin only, and only after oc get all shows nothing left in it)
 ```
-oc get namespace jegan -o json | jq '.spec.finalizers = []' | oc replace --raw "/api/v1/namespaces/jegan/finalize" -f -
+oc get namespace jegan -o json | jq '.spec.finalizers = []' \
+    | oc replace --raw "/api/v1/namespaces/jegan/finalize" -f -
 ```
 
 ## Lab - Build Triggers
 Note
 <pre>
-ConfigChange 
+- Replace jegan with your Linux user everywhere
+- Lab files: ~/openshift-dec-2026/Day4/Build-Triggers-hello-microservice-code
+  (openshift/ has the YAML, payloads/ the webhook bodies)
+</pre>
+
+Triggers
+<pre>
+ConfigChange
 - The BuildConfig is created
 - Editing it later does not start a build
 - First build right after oc apply in a new project
@@ -30,22 +40,29 @@ Generic webhook
 - Cause - Generic WebHook
 </pre>
 
+#### Prepare - note two commits and create the image streams
+In Terminal 1. Keep the two commit IDs: you roll back to OLD_SHA with the generic webhook
 ```
-# Terminal 1
 rm -rf ~/spring-ms
-git clone https://github.com/tektutor/spring-ms.git && cd spring-ms
+git clone https://github.com/tektutor/spring-ms.git ~/spring-ms
+cd ~/spring-ms
 git log --oneline -3
 FIRST_SHA=$(git rev-parse HEAD)
 OLD_SHA=$(git rev-parse HEAD~1)
 echo $FIRST_SHA $OLD_SHA
+```
 
-oc delete project jegan
+Start from an empty project, then create the image streams
+```
+oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc delete project jegan --ignore-not-found
+while oc get project jegan >/dev/null 2>&1; do sleep 5; done
 oc new-project jegan
-
 cd ~/openshift-dec-2026
 git pull
 cd Day4/Build-Triggers-hello-microservice-code/openshift
 oc apply -f triggers-imagestreams.yaml
+until oc get istag openjdk-21:latest >/dev/null 2>&1; do sleep 3; done
 oc get istag openjdk-21:latest
 ```
 
@@ -53,11 +70,13 @@ Expected output
 <pre>
 imagestream.image.openshift.io/openjdk-21 created
 imagestream.image.openshift.io/hello-microservice created
+NAME                IMAGE REFERENCE                                                 UPDATED
+openjdk-21:latest   registry.access.redhat.com/ubi9/openjdk-21@sha256:...          5 seconds ago
 </pre>
 
-Apply the build config and observe if build starts
+#### ConfigChange trigger
+Apply the BuildConfig and watch build 1 start by itself
 ```
-cd Day4/Build-Triggers-hello-microservice-code/openshift
 oc apply -f hello-bc.yaml
 oc get builds
 oc describe build hello-microservice-1 | grep 'Build trigger cause'
@@ -70,171 +89,207 @@ oc set env bc/hello-microservice MAVEN_ARGS_APPEND="-Dmaven.test.skip=true"
 oc get builds
 oc get bc hello-microservice -o jsonpath='{.status.lastVersion}{"\n"}'
 ```
-Expected output
+
+Note
 <pre>
-- Build 1 shows cause Build configuration change , and after oc set env there is still only one build
-- Configuration change triggers Build, currently work only when a new BuildConfig is created
+- Build 1 shows cause Build configuration change. After oc set env there is still only one build
+  and lastVersion stays 1
+- The ConfigChange trigger fires only when a new BuildConfig is created
 - Changing the Git URL, branch or environment of an existing BuildConfig starts nothing
 </pre>
 
-Deploy the application so every build is visible
+Deploy the application so you see every new build reach the app
 ```
 oc new-app --image-stream=hello-microservice:latest --name=hello-microservice
 oc expose service/hello-microservice --port=8080
 oc rollout status deployment/hello-microservice
 HOST=$(oc get route hello-microservice -o jsonpath='{.spec.host}')
-
 curl http://$HOST/
 ```
 
-#### In the Second Terminal
+#### In the second terminal
+Keep this loop running for the rest of the lab. It prints the reply and the image digest of the
+running app every 5 seconds
 ```
 HOST=$(oc get route hello-microservice -o jsonpath='{.spec.host}')
-while true; do echo "$(date +%T) $(curl -s http://$HOST/) $(oc get deploy hello-microservice
-\
--o jsonpath='{..image}' | grep -o 'sha256:.\{12\}')"; sleep 5; done
+while true; do
+    IMG=$(oc get deploy hello-microservice -o jsonpath='{..image}' | grep -o 'sha256:.\{12\}')
+    echo "$(date +%T) $(curl -s http://$HOST/) $IMG"; sleep 5; done
 ```
 
-#### In the first terminal
+#### ImageChange trigger
+In the first terminal, add the trigger and watch. It has never recorded a builder image, so it
+treats the current one as new and usually starts build 2 within a few seconds. Ctrl+C when done
 ```
 oc patch bc/hello-microservice --type=json -p '[
-{"op":"add","path":"/spec/triggers/-","value":{"type":"ImageChange","imageChange":
-{}}}]'
-
+    {"op":"add","path":"/spec/triggers/-","value":{"type":"ImageChange","imageChange":{}}}]'
 oc get bc hello-microservice -o jsonpath='{.spec.triggers}' | jq
 oc get builds -w
 ```
 
-#### In the third terminal, simulate a new builder release
+In a third terminal, simulate a new builder release: list the published tags and point latest at
+an older one, for example 1.20
 ```
-skopeo list-tags docker://registry.access.redhat.com/ubi9/openjdk-21 | jq -r '.Tags[]' |
-grep -E '^1\.[0-9]+$'
-
+skopeo list-tags docker://registry.access.redhat.com/ubi9/openjdk-21 \
+    | jq -r '.Tags[]' | grep -E '^1\.[0-9]+$'
 oc tag --source=docker registry.access.redhat.com/ubi9/openjdk-21:1.20 openjdk-21:latest
-
 oc get builds -w
+```
 
-# When build 3 starts, see why it started
+When build 3 starts, see why it started and which builder digest it used
+```
 oc describe build hello-microservice-3 | grep -E 'Build trigger cause|Image ID'
 oc get bc hello-microservice -o jsonpath='{.status.imageChangeTriggers}' | jq
-
-# Openshift checks the Red Hat registry every 15 minutes
-oc import-image openjdk-21:latest \
---from=registry.access.redhat.com/ubi9/openjdk-21:latest --confirm --scheduled
 ```
+
+Move the tag back to the current release and turn on scheduled import. OpenShift then checks the
+Red Hat registry about every 15 minutes, and a new release rebuilds your app (build 4)
+```
+oc tag --source=docker --scheduled \
+    registry.access.redhat.com/ubi9/openjdk-21:latest openjdk-21:latest
+```
+
+Note
+<pre>
+- Use oc tag, not oc import-image: latest already points to 1.20 here, and import-image refuses
+  to change it
+</pre>
 
 #### Webhook triggers
+Create one random secret for GitHub and one for generic callers, add both triggers, and build the
+real URLs in shell variables
 ```
 oc create secret generic hello-github-webhook \
---from-literal=WebHookSecretKey=$(openssl rand -hex 20)
-
+    --from-literal=WebHookSecretKey=$(openssl rand -hex 20)
 oc create secret generic hello-generic-webhook \
---from-literal=WebHookSecretKey=$(openssl rand -hex 20)
-
+    --from-literal=WebHookSecretKey=$(openssl rand -hex 20)
 oc patch bc/hello-microservice --type=json -p '[
-{"op":"add","path":"/spec/triggers/-","value":{"type":"GitHub",
-"github":{"secretReference":{"name":"hello-github-webhook"}}}},
-{"op":"add","path":"/spec/triggers/-","value":{"type":"Generic",
-"generic":{"secretReference":{"name":"hello-generic-webhook"},"allowEnv":true}}}]'
-
+    {"op":"add","path":"/spec/triggers/-","value":{"type":"GitHub",
+      "github":{"secretReference":{"name":"hello-github-webhook"}}}},
+    {"op":"add","path":"/spec/triggers/-","value":{"type":"Generic",
+      "generic":{"secretReference":{"name":"hello-generic-webhook"},"allowEnv":true}}}]'
 oc describe bc/hello-microservice | grep -A2 Webhook
-
-BASE=https://api.ocp4.palmeto.org:6443/apis/build.openshift.io/v1/namespaces/jegan/buildconfigs/hello-microservice/webhooks
-
-GH_SECRET=$(oc get secret hello-github-webhook -o jsonpath='{.data.WebHookSecretKey}' | base64 -d)
-
-GEN_SECRET=$(oc get secret hello-generic-webhook -o jsonpath='{.data.WebHookSecretKey}' | base64 -d)
-
+BASE=https://api.ocp4.palmeto.org:6443/apis/build.openshift.io/v1
+BASE=$BASE/namespaces/jegan/buildconfigs/hello-microservice/webhooks
+GH_SECRET=$(oc get secret hello-github-webhook \
+    -o jsonpath='{.data.WebHookSecretKey}' | base64 -d)
+GEN_SECRET=$(oc get secret hello-generic-webhook \
+    -o jsonpath='{.data.WebHookSecretKey}' | base64 -d)
 GH_URL=$BASE/$GH_SECRET/github
-
 GEN_URL=$BASE/$GEN_SECRET/generic
-
 echo $GH_URL
 ```
 
-Allow anonymous web hook calls
+Webhook calls need your token. Send the ping that GitHub sends when you add a webhook, first
+without a token, then with it
 ```
 curl -sk -o /dev/null -w '%{http_code}\n' -X POST \
--H 'X-GitHub-Event: ping' -H 'Content-Type: application/json' -d '{}' $GH_URL
-
-oc apply -f webhook-access.yaml
+    -H 'X-GitHub-Event: ping' -H 'Content-Type: application/json' -d '{}' $GH_URL
+TOKEN=$(oc whoami -t)
+curl -sk -o /dev/null -w '%{http_code}\n' -X POST -H "Authorization: Bearer $TOKEN" \
+    -H 'X-GitHub-Event: ping' -H 'Content-Type: application/json' -d '{}' $GH_URL
 ```
-Expected
+
+Expected output
 <pre>
 403
-rolebinding.rbac.authorization.k8s.io/webhook-access-unauthenticated created
 200
 </pre>
 
-#### GitHub Webhook - simulate GitHub push event
+Note
+<pre>
+- 403 without a token: our cluster does not accept anonymous webhook calls, even with the
+  RoleBinding in webhook-access.yaml. Every webhook call below sends $TOKEN
+- A ping never starts a build: oc get builds shows nothing new
+- oc whoami -t prints "no token is currently in use": oc login again and repeat this step
+</pre>
+
+#### GitHub webhook - simulate a GitHub push event
+OpenShift reads the branch from ref and the commit from head_commit. Read the current tip of
+master from GitHub, write the event body, and send it with the header GitHub uses
 ```
-cd payloads
+cd ../payloads
 NEW_SHA=$(git ls-remote https://github.com/tektutor/spring-ms.git refs/heads/master | cut -f1)
 cat > github-push.json <<EOF
 {
-"ref": "refs/heads/master",
-"head_commit": {
-"id": "$NEW_SHA",
-"message": "Push event sent with curl",
-"author":
-{ "name": "jegan", "email": "jegan@example.com" },
-"committer": { "name": "jegan", "email": "jegan@example.com" }
-}
+  "ref": "refs/heads/master",
+  "head_commit": {
+    "id": "$NEW_SHA",
+    "message": "Push event sent with curl",
+    "author":    { "name": "jegan", "email": "jegan@example.com" },
+    "committer": { "name": "jegan", "email": "jegan@example.com" }
+  }
 }
 EOF
-curl -sk -X POST -H 'X-GitHub-Event: push' -H 'Content-Type: application/json' \
---data-binary @github-push.json $GH_URL | jq -r '.metadata.name'
+curl -sk -X POST -H "Authorization: Bearer $TOKEN" -H 'X-GitHub-Event: push' \
+    -H 'Content-Type: application/json' --data-binary @github-push.json $GH_URL \
+    | jq -r '.metadata.name'
 oc get builds -w
+```
 
-# After build completes
-oc describe build hello-microservice-4 | grep -E 'Build trigger cause|Commit|Message'
+After build 5 completes, press Ctrl+C and check the cause and commit
+```
+oc describe build hello-microservice-5 | grep -E 'Build trigger cause|Commit|Message'
+```
 
-# Pushes to other branches are ignored
+Pushes to other branches are ignored: send the same payload for a feature branch
+```
 sed 's#refs/heads/master#refs/heads/feature#' github-push.json > github-feature.json
-curl -sk -X POST -H 'X-GitHub-Event: push' -H 'Content-Type: application/json' \
---data-binary @github-feature.json $GH_URL
+curl -sk -X POST -H "Authorization: Bearer $TOKEN" -H 'X-GitHub-Event: push' \
+    -H 'Content-Type: application/json' --data-binary @github-feature.json $GH_URL
 oc get builds | tail -1
+```
 
-# Generic webhook
-curl -sk -X POST $GEN_URL | jq -r '.metadata.name'
-oc describe build hello-microservice-5 | grep 'Build trigger cause'
+Note
+<pre>
+- The build numbers assume builds 1 to 4 above ran. If yours differ, use the name the curl
+  printed
+- The feature push starts nothing: the trigger builds only the branch in spec.source.git.ref
+</pre>
 
+#### Generic webhook
+A plain call with no body, then a CI-style rollback to the older commit you noted at the start,
+with an extra build variable
+```
+curl -sk -X POST -H "Authorization: Bearer $TOKEN" $GEN_URL | jq -r '.metadata.name'
+oc describe build hello-microservice-6 | grep 'Build trigger cause'
 cat > generic-rollback.json <<EOF
 {
-"git": {
-"uri": "https://github.com/tektutor/spring-ms.git",
-"ref": "master",
-"commit": "$OLD_SHA",
-"author":
-{ "name": "CI Bot", "email": "ci@example.com" },
-"committer": { "name": "CI Bot", "email": "ci@example.com" },
-"message": "Roll back to the previous commit"
-},
-"env": [
-{ "name": "BUILD_REASON", "value": "rollback" }
-]
+  "git": {
+    "uri": "https://github.com/tektutor/spring-ms.git",
+    "ref": "master",
+    "commit": "$OLD_SHA",
+    "author":    { "name": "CI Bot", "email": "ci@example.com" },
+    "committer": { "name": "CI Bot", "email": "ci@example.com" },
+    "message": "Roll back to the previous commit"
+  },
+  "env": [
+    { "name": "BUILD_REASON", "value": "rollback" }
+  ]
 }
 EOF
-curl -sk -X POST -H 'Content-Type: application/json' \
---data-binary @generic-rollback.json $GEN_URL | jq -r '.metadata.name'
-
-oc describe build hello-microservice-6 | grep -E 'Build trigger cause|Commit'
-oc get build hello-microservice-6 -o jsonpath='{.spec.strategy.sourceStrategy.env}' | jq
+curl -sk -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    --data-binary @generic-rollback.json $GEN_URL | jq -r '.metadata.name'
 ```
+
+Check the commit and the variable the webhook passed in
+```
+oc describe build hello-microservice-7 | grep -E 'Build trigger cause|Commit'
+oc get build hello-microservice-7 -o jsonpath='{.spec.strategy.sourceStrategy.env}' | jq
+```
+
 Expected output
 <pre>
 hello-microservice-6
-Build trigger cause:Generic WebHook
+Build trigger cause:	Generic WebHook
 hello-microservice-7
-Build trigger cause:
-Commit:Generic WebHook
-8c7e7aa (Roll back to the previous commit)
+Build trigger cause:	Generic WebHook
+Commit:			8c7e7aa (Roll back to the previous commit)
 [
-{ "name": "MAVEN_ARGS_APPEND", "value": "-Dmaven.test.skip=true" },
-{ "name": "BUILD_REASON", "value": "rollback" }
+  { "name": "MAVEN_ARGS_APPEND", "value": "-Dmaven.test.skip=true" },
+  { "name": "BUILD_REASON", "value": "rollback" }
 ]
 </pre>
-
 
 #### Compare all build causes
 ```
@@ -243,17 +298,25 @@ COLS="$COLS,COMMIT:.spec.revision.git.commit,STATUS:.status.phase"
 oc get builds -l buildconfig=hello-microservice -o custom-columns="$COLS"
 ```
 
-#### Turn off Triggers
+#### Turn off triggers
+List the triggers, pause the ImageChange trigger (index 1), remove it, then remove the rest
 ```
 oc set triggers bc/hello-microservice
-oc patch bc/hello-microservice --type=json -p
-'[{"op":"add","path":"/spec/triggers/1/imageChange/paused","value":true}]'
-
+oc patch bc/hello-microservice --type=json \
+    -p '[{"op":"add","path":"/spec/triggers/1/imageChange/paused","value":true}]'
 oc set triggers bc/hello-microservice --from-image=openjdk-21:latest --remove
 oc set triggers bc/hello-microservice --remove-all
+oc set triggers bc/hello-microservice
+```
+
+#### Clean up
+Stop the loop in the second terminal with Ctrl+C. Put the payload files back the way git has
+them, and delete the project
+```
+rm -f github-feature.json
+git checkout -- github-push.json generic-rollback.json
 oc delete project jegan
-rm -f triggers-imagestreams.yaml hello-bc.yaml webhook-access.yaml \
-github-*.json generic-rollback.json
+while oc get project jegan >/dev/null 2>&1; do sleep 5; done
 ```
 
 ## Lab - ConfigMaps
@@ -330,7 +393,7 @@ Expected output
 #### Build and deploy with S2I
 The build uploads your ~/spring-ms folder. It takes 2 to 4 minutes, mostly Maven downloads.
 ```
-oc login -u kubeadmin -p 'sv3Je-M2IaS-qLuXw-gIuPU' --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
 oc delete project jegan --ignore-not-found
 while oc get project jegan >/dev/null 2>&1; do sleep 5; done
 oc new-project jegan
@@ -945,7 +1008,6 @@ Note
 - Keep ~/spring-ms. The Secrets and Vault lab starts from it
 </pre>
 
-
 ## Lab - Secrets and Vault
 
 Note
@@ -1067,7 +1129,7 @@ cp src/main/resources/application.yaml ~/spring-ms/src/main/resources/
 
 Log in, create the project, build and deploy. oc login asks for your password
 ```
-oc login -u kubeadmin -p M5wF7-CwiWW-Xuofx-eWA5p --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
 oc delete project jegan --ignore-not-found
 while oc get project jegan >/dev/null 2>&1; do sleep 5; done
 oc new-project jegan
@@ -1614,7 +1676,7 @@ cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
 ```
 
 ```
-oc login -u kubeadmin --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
 oc new-project jegan
 cd ~/spring-ms
 oc new-build --name=hello-microservice --binary=true \
@@ -1914,7 +1976,7 @@ cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
 ```
 
 ```
-oc login -u kubeadmin -p M5wF7-CwiWW-Xuofx-eWA5p --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
 oc new-project jegan
 cd ~/spring-ms
 oc new-build --name=hello-microservice --binary=true \
@@ -2189,7 +2251,7 @@ cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
 ```
 
 ```
-oc login -u kubeadmin -p M5wF7-CwiWW-Xuofx-eWA5p --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
 oc new-project jegan
 cd ~/spring-ms
 oc new-build --name=hello-microservice --binary=true \
@@ -2200,7 +2262,8 @@ oc new-app --image-stream=hello-microservice:latest --name=hello-microservice
 oc rollout status deploy/hello-microservice
 ```
 
-Check that the cluster has a default StorageClass. Steps 5, 9 and 10 need it
+Check that the cluster has a default StorageClass. Steps 5, 9 and 10 need it. On our cluster it
+comes from the NFS provisioner I installed
 ```
 oc get storageclass
 ```
@@ -2217,415 +2280,9 @@ lvms-vg1 (default)       topolvm.io                     Delete          WaitForF
 
 Note
 <pre>
-- Your names differ. What matters is that one line says (default)
-- No (default)? ADMIN marks one, using a NAME from the list:
-  oc patch storageclass NAME -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
-</pre>
-
-#### 1. Volume Types
-A volume is a directory a pod can mount. Its type says where the data comes from. List the types this cluster knows
-```
-oc explain pod.spec.volumes | grep -E '^  [a-zA-Z]+[[:space:]]+<'
-```
-
-Expected output
-<pre>
-  awsElasticBlockStore  <AWSElasticBlockStoreVolumeSource>
-  ...
-  configMap     <ConfigMapVolumeSource>
-  csi   <CSIVolumeSource>
-  downwardAPI   <DownwardAPIVolumeSource>
-  emptyDir      <EmptyDirVolumeSource>
-  ...
-  persistentVolumeClaim <PersistentVolumeClaimVolumeSource>
-  projected     <ProjectedVolumeSource>
-  secret        <SecretVolumeSource>
-  ...
-</pre>
-
-Note
-<pre>
-The ones you use day to day:
-- emptyDir               scratch space, deleted with the pod                  (Step 2)
-- configMap, secret      configuration files and credentials                  (Step 3)
-- persistentVolumeClaim  storage that outlives the pod                        (Steps 4 to 10)
-- hostPath               a node's own disk: blocked for normal users on OpenShift
-</pre>
-
-#### 2. emptyDir
-Add an empty scratch directory, write a file, delete the pod
-```
-oc set volume deploy/hello-microservice --add --name=scratch --type=emptyDir --mount-path=/scratch
-oc rollout status deploy/hello-microservice
-oc exec deploy/hello-microservice -- sh -c 'date > /scratch/hello.txt'
-oc exec deploy/hello-microservice -- cat /scratch/hello.txt
-oc delete pod -l deployment=hello-microservice --wait
-oc wait --for=condition=Ready pod -l deployment=hello-microservice --timeout=120s
-oc exec deploy/hello-microservice -- cat /scratch/hello.txt
-```
-
-Expected output
-<pre>
-deployment.apps/hello-microservice volume updated
-deployment "hello-microservice" successfully rolled out
-Thu Dec 10 10:12:03 UTC 2026
-pod "hello-microservice-6d8f7c9b5-k2xq7" deleted
-pod/hello-microservice-6d8f7c9b5-z8mwd condition met
-cat: /scratch/hello.txt: No such file or directory
-command terminated with exit code 1
-</pre>
-
-Note
-<pre>
-emptyDir lives as long as the pod. It survives a container restart, not a new pod
-</pre>
-
-#### 3. ConfigMap and Secret Volumes
-Each key becomes a file. Spring Boot reads an application.yaml from /config, and db.password from /etc/secrets/db/password
-```
-printf 'hello:\n  message: Hello from a ConfigMap volume\n' > /tmp/application.yaml
-oc create configmap hello-config --from-file=/tmp/application.yaml
-oc create secret generic hello-db \
-    --from-literal=username=hello_app --from-literal=password=Passw0rd-v1
-
-oc set volume deploy/hello-microservice --add --type=configmap --configmap-name=hello-config \
-    --mount-path=/config
-oc set volume deploy/hello-microservice --add --type=secret --secret-name=hello-db \
-    --mount-path=/etc/secrets/db
-oc set env deploy/hello-microservice SPRING_CONFIG_ADDITIONAL_LOCATION=optional:file:/config/
-oc rollout status deploy/hello-microservice
-oc exec deploy/hello-microservice -- ls /config /etc/secrets/db
-oc exec deploy/hello-microservice -- curl -s localhost:8080/config | jq -c '{message}'
-oc exec deploy/hello-microservice -- curl -s localhost:8080/secret | jq -c .
-```
-
-Expected output
-<pre>
-configmap/hello-config created
-secret/hello-db created
-...
-deployment "hello-microservice" successfully rolled out
-/config:
-application.yaml
-
-/etc/secrets/db:
-password
-username
-{"message":"Hello from a ConfigMap volume"}
-{"username":"hello_app","passwordFingerprint":"0ceca767","passwordSource":"Config tree '/etc/secrets'"}
-</pre>
-
-Note
-<pre>
-- passwordFingerprint is the start of the password's SHA-256. The app never shows the password
-- Mounted files follow the ConfigMap or Secret: the kubelet updates them within about a minute
-</pre>
-
-#### 4. Persistent Volume (PV)
-A PV is a piece of real storage: a disk, an NFS share, a Ceph volume. PVs belong to the cluster, not to a project, so trainees cannot list them
-```
-oc auth can-i list persistentvolumes
-```
-
-ADMIN - the trainer shows the PVs of the cluster
-```
-oc get pv -o custom-columns=NAME:.metadata.name,SIZE:.spec.capacity.storage,\
-MODES:.spec.accessModes,RECLAIM:.spec.persistentVolumeReclaimPolicy,\
-STATUS:.status.phase,CLAIM:.spec.claimRef.name,CLASS:.spec.storageClassName
-```
-
-Expected output
-<pre>
-no
-NAME                                       SIZE   MODES             RECLAIM   STATUS   CLAIM            CLASS
-pvc-3f6c2a1e-8d4b-4f1a-9c2e-5b7d0e9a1c44   10Gi   [ReadWriteOnce]   Delete    Bound    prometheus-k8s   lvms-vg1
-</pre>
-
-Note
-<pre>
-- RECLAIM Delete: the storage is wiped when its claim is deleted. Retain keeps it for an admin
-- You never create a PV in this lab: a StorageClass makes one for each claim (Step 6)
-</pre>
-
-#### 5. Persistent Volume Claim (PVC)
-A PVC asks for storage: "1 GiB, one node at a time". oc set volume creates the claim and mounts it.
-Recreate stops the old pod before the new one starts, because only one node can attach this disk at a time
-```
-oc patch deploy/hello-microservice \
-    -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
-oc set volume deploy/hello-microservice --add --name=data --type=pvc --claim-name=hello-data \
-    --claim-size=1Gi --claim-mode=ReadWriteOnce --mount-path=/data
-oc rollout status deploy/hello-microservice
-oc get pvc hello-data
-```
-
-Write a file, delete the pod: the file is still there
-```
-oc exec deploy/hello-microservice -- sh -c 'date > /data/hello.txt'
-oc delete pod -l deployment=hello-microservice --wait
-oc wait --for=condition=Ready pod -l deployment=hello-microservice --timeout=180s
-oc exec deploy/hello-microservice -- cat /data/hello.txt
-```
-
-Expected output
-<pre>
-deployment.apps/hello-microservice patched
-deployment.apps/hello-microservice volume updated
-deployment "hello-microservice" successfully rolled out
-NAME         STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   AGE
-hello-data   Bound    pvc-9b1e6c2d-4a7f-4e3b-8d5c-2f0a1b6e7c93   1Gi        RWO            lvms-vg1       30s
-pod "hello-microservice-5c7d9f8b6-p4t2n" deleted
-pod/hello-microservice-5c7d9f8b6-w9h3k condition met
-Thu Dec 10 10:20:41 UTC 2026
-</pre>
-
-#### 6. StorageClass and Dynamic Provisioning
-You asked for a claim, not a disk. The StorageClass's provisioner made the PV for it
-```
-oc get pvc hello-data -o jsonpath='{.spec.storageClassName} {.spec.volumeName}{"\n"}'
-oc get storageclass $(oc get pvc hello-data -o jsonpath='{.spec.storageClassName}') \
-    -o jsonpath='{.provisioner} {.reclaimPolicy} {.volumeBindingMode}{"\n"}'
-oc get events --field-selector involvedObject.name=hello-data \
-    -o custom-columns=REASON:.reason,MESSAGE:.message
-```
-
-Expected output
-<pre>
-lvms-vg1 pvc-9b1e6c2d-4a7f-4e3b-8d5c-2f0a1b6e7c93
-topolvm.io Delete WaitForFirstConsumer
-REASON                  MESSAGE
-WaitForFirstConsumer    waiting for first consumer to be created before binding
-Provisioning            External provisioner is provisioning volume for claim "jegan/hello-data"
-ProvisioningSucceeded   Successfully provisioned volume pvc-9b1e6c2d-4a7f-4e3b-8d5c-2f0a1b6e7c93
-</pre>
-
-Note
-<pre>
-- WaitForFirstConsumer: the disk is made only when a pod needs it, on that pod's node
-- Immediate: the disk is made as soon as the claim exists
-- Events last about an hour. If the list is empty, that part has expired
-</pre>
-
-#### 7. Access Modes
-The claim is ReadWriteOnce (RWO): one node at a time. Ask for a second pod and see where it runs
-```
-oc get pvc hello-data -o jsonpath='{.status.accessModes}{"\n"}'
-oc scale deploy/hello-microservice --replicas=2
-sleep 60
-oc get pods -l deployment=hello-microservice -o wide
-oc get events --field-selector reason=FailedAttachVolume -o custom-columns=MESSAGE:.message
-oc scale deploy/hello-microservice --replicas=1
-```
-
-Expected output
-<pre>
-["ReadWriteOnce"]
-deployment.apps/hello-microservice scaled
-NAME                                 READY   STATUS              ...   NODE
-hello-microservice-5c7d9f8b6-w9h3k   1/1     Running             ...   worker-1
-hello-microservice-5c7d9f8b6-x7k4r   0/1     ContainerCreating   ...   worker-2
-MESSAGE
-Multi-Attach error for volume "pvc-9b1e6c2d-..." Volume is already used by pod(s) hello-microservice-5c7d9f8b6-w9h3k
-deployment.apps/hello-microservice scaled
-</pre>
-
-Note
-<pre>
-- If both pods landed on the same node, both run: RWO means one node, not one pod
-- With topolvm (LVM Storage) the second pod is held to the first pod's node instead
-- ReadWriteOnce (RWO)      one node reads and writes. Databases
-- ReadWriteOncePod (RWOP)  exactly one pod
-- ReadOnlyMany (ROX)       many nodes read
-- ReadWriteMany (RWX)      many nodes read and write. Needs file storage such as NFS or CephFS
-</pre>
-
-#### 8. Volume Mounts
-A volume is defined once in the pod. A volume mount puts it at a path in one container. List them
-```
-oc set volume deploy/hello-microservice
-```
-
-Two mount options: readOnly, and subPath to mount a single file. ConfigMap and Secret volumes are always read-only
-```
-oc exec deploy/hello-microservice -- touch /config/test
-oc exec deploy/hello-microservice -- touch /data/test
-oc set volume deploy/hello-microservice --add --name=one-file --type=configmap \
-    --configmap-name=hello-config --sub-path=application.yaml --mount-path=/opt/app/application.yaml
-oc rollout status deploy/hello-microservice
-oc exec deploy/hello-microservice -- ls -l /opt/app
-```
-
-Expected output
-<pre>
- deployments/hello-microservice
-  configMap/hello-config as volume-...
-    mounted at /config
-  secret/hello-db as volume-...
-    mounted at /etc/secrets/db
-  empty directory as scratch
-    mounted at /scratch
-  pvc/hello-data (allocated 1GiB) as data
-    mounted at /data
-touch: cannot touch '/config/test': Read-only file system
-command terminated with exit code 1
-...
-deployment "hello-microservice" successfully rolled out
-total 4
--rw-r--r--. 1 root 1000720000 46 Dec 10 10:30 application.yaml
-</pre>
-
-Note
-<pre>
-- touch /data/test worked: the PVC is read-write
-- A subPath file is copied once. Unlike /config, it does not change when the ConfigMap changes
-</pre>
-
-#### 9. StatefulSet Overview
-A StatefulSet gives each pod a fixed name and its own PVC. Apply one with two pods
-```
-cd ~/openshift-dec-2026/Day4/Volumes-hello-microservice-code/openshift
-oc apply -f hello-statefulset.yaml
-oc rollout status statefulset/web
-oc get pods,pvc -l app=web
-```
-
-Each pod writes its name to its own disk. Delete web-0: it comes back with the same name and the same disk
-```
-oc exec web-0 -- sh -c 'hostname > /data/who.txt'
-oc exec web-1 -- sh -c 'hostname > /data/who.txt'
-oc delete pod web-0 --wait
-oc wait --for=condition=Ready pod/web-0 --timeout=180s
-oc exec web-0 -- cat /data/who.txt
-oc exec web-1 -- cat /data/who.txt
-```
-
-Expected output
-<pre>
-service/web created
-statefulset.apps/web created
-partitioned roll out complete: 2 new pods have been updated...
-NAME        READY   STATUS    RESTARTS   AGE
-pod/web-0   1/1     Running   0          40s
-pod/web-1   1/1     Running   0          25s
-NAME                               STATUS   VOLUME      CAPACITY   ACCESS MODES   ...
-persistentvolumeclaim/data-web-0   Bound    pvc-1a2b... 1Gi        RWO            ...
-persistentvolumeclaim/data-web-1   Bound    pvc-3c4d... 1Gi        RWO            ...
-...
-web-0
-web-1
-</pre>
-
-Note
-<pre>
-- Deployment: random pod names, one shared claim. StatefulSet: web-0, web-1, one claim each
-- Pods start in order, web-0 first. Each has a DNS name: web-0.web.jegan.svc
-</pre>
-
-#### 10. Deploying PostgreSQL with Persistent Volume
-The image reads its user, password and database from the Secret postgresql. Create the Secret first, then the StatefulSet
-```
-oc create secret generic postgresql --from-literal=POSTGRESQL_USER=hello \
-    --from-literal=POSTGRESQL_PASSWORD=Passw0rd-v1 --from-literal=POSTGRESQL_DATABASE=hello
-cd ~/openshift-dec-2026/Day4/Volumes-hello-microservice-code/openshift
-oc apply -f postgresql.yaml
-oc rollout status statefulset/postgresql --timeout=5m
-oc get pvc data-postgresql-0
-```
-
-Add a row, delete the pod, read the row back
-```
-oc exec postgresql-0 -- psql -d hello -c "CREATE TABLE notes (text varchar(80));"
-oc exec postgresql-0 -- psql -d hello -c "INSERT INTO notes VALUES ('saved before the delete');"
-oc delete pod postgresql-0 --wait
-oc wait --for=condition=Ready pod/postgresql-0 --timeout=180s
-oc exec postgresql-0 -- psql -d hello -c "SELECT * FROM notes;"
-```
-
-Expected output
-<pre>
-secret/postgresql created
-service/postgresql created
-statefulset.apps/postgresql created
-partitioned roll out complete: 1 new pods have been updated...
-NAME                STATUS   VOLUME          CAPACITY   ACCESS MODES   STORAGECLASS   AGE
-data-postgresql-0   Bound    pvc-5e6f...     1Gi        RWO            lvms-vg1       50s
-CREATE TABLE
-INSERT 0 1
-pod "postgresql-0" deleted
-pod/postgresql-0 condition met
-          text
--------------------------
- saved before the delete
-(1 row)
-</pre>
-
-Note
-<pre>
-- The data lives in the PVC data-postgresql-0 at /var/lib/pgsql/data, not in the pod
-- oc delete statefulset postgresql keeps the PVC. Delete it yourself when the data is no longer needed
-</pre>
-
-#### Clean up
-Deleting the project deletes its PVCs. With reclaim policy Delete, the PVs and their data go too
-```
-oc delete project jegan
-while oc get project jegan >/dev/null 2>&1; do sleep 5; done
-```
-
-## Lab - Volumes
-
-Note
-<pre>
-- Replace jegan with your Linux user everywhere
-- Lab files: ~/openshift-dec-2026/Day4/Volumes-hello-microservice-code
-- Steps 1 to 8 add volumes to hello-microservice. Steps 9 and 10 use StatefulSets from the openshift/ folder
-- ADMIN parts need cluster-admin. Trainees skip them
-</pre>
-
-## Lab steps
-
-#### Prepare - build and deploy the app
-Fresh clone, then copy in the solution (the app from the Probes lab: /config and /secret)
-```
-rm -rf ~/spring-ms
-git clone https://github.com/tektutor/spring-ms.git ~/spring-ms
-cd ~/openshift-dec-2026/Day4/Volumes-hello-microservice-code/solution
-cp pom.xml ~/spring-ms/
-cp src/main/java/com/example/springboot/*.java ~/spring-ms/src/main/java/com/example/springboot/
-mkdir -p ~/spring-ms/src/main/resources
-cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
-```
-
-```
-oc login -u kubeadmin --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
-oc new-project jegan
-cd ~/spring-ms
-oc new-build --name=hello-microservice --binary=true \
-    registry.access.redhat.com/ubi9/openjdk-21:latest
-until oc get istag openjdk-21:latest >/dev/null 2>&1; do sleep 3; done
-oc start-build hello-microservice --from-dir=. --follow
-oc new-app --image-stream=hello-microservice:latest --name=hello-microservice
-oc rollout status deploy/hello-microservice
-```
-
-Check that the cluster has a default StorageClass. Steps 5, 9 and 10 need it
-```
-oc get storageclass
-```
-
-Expected output
-<pre>
-...
-Push successful
-...
-deployment "hello-microservice" successfully rolled out
-NAME                     PROVISIONER                    RECLAIMPOLICY   VOLUMEBINDINGMODE      ...
-lvms-vg1 (default)       topolvm.io                     Delete          WaitForFirstConsumer   ...
-</pre>
-
-Note
-<pre>
-Your names differ. What matters is that one line says (default)
+- Your names differ (on our cluster: the NFS class). What matters is that one line says (default)
+- "No resources found" or no (default) line: tell me before you go on. Without it every PVC in
+  this lab stays Pending
 </pre>
 
 ADMIN - only if no line says (default): mark one, replacing NAME with a name from the list
@@ -2739,7 +2396,7 @@ A PV is a piece of real storage: a disk, an NFS share, a Ceph volume. PVs belong
 oc auth can-i list persistentvolumes
 ```
 
-ADMIN - the trainer shows the PVs of the cluster
+ADMIN - I show you the PVs of the cluster
 ```
 oc get pv -o custom-columns=NAME:.metadata.name,SIZE:.spec.capacity.storage,\
 MODES:.spec.accessModes,RECLAIM:.spec.persistentVolumeReclaimPolicy,\
@@ -2814,7 +2471,8 @@ ProvisioningSucceeded   Successfully provisioned volume pvc-9b1e6c2d-4a7f-4e3b-8
 Note
 <pre>
 - WaitForFirstConsumer: the disk is made only when a pod needs it, on that pod's node
-- Immediate: the disk is made as soon as the claim exists
+- Immediate: the disk is made as soon as the claim exists. Our NFS class uses Immediate, so you
+  see no WaitForFirstConsumer event, and the provisioner is the NFS one
 - Events last about an hour. If the list is empty, that part has expired
 </pre>
 
@@ -2845,6 +2503,9 @@ Note
 <pre>
 - If both pods landed on the same node, both run: RWO means one node, not one pod
 - With topolvm (LVM Storage) the second pod is held to the first pod's node instead
+- On our NFS class both pods run, even on two nodes, with no Multi-Attach error: NFS has no
+  attach step, so the provisioner does not enforce RWO. Block storage (LVM, Ceph RBD, cloud
+  disks) does
 - ReadWriteOnce (RWO)      one node reads and writes. Databases
 - ReadWriteOncePod (RWOP)  exactly one pod
 - ReadOnlyMany (ROX)       many nodes read
@@ -2991,7 +2652,8 @@ Note
 - Replace jegan with your Linux user everywhere
 - Lab files: ~/openshift-dec-2026/Day4/Sidecar-Containers-hello-microservice-code
 - No ADMIN setup: everything runs in your own project
-- Native sidecars (Step 3) need Kubernetes 1.29 or later (OpenShift 4.16 or later)
+- Native sidecars (Step 3) need Kubernetes 1.29 or later (OpenShift 4.16 or later). Our
+  OpenShift 5.0 cluster runs Kubernetes 1.36
 - The app is the one from the Volumes lab, unchanged. YAML files are in openshift/,
   SQL files in migrations/
 </pre>
@@ -3011,7 +2673,7 @@ cp src/main/resources/*.yaml ~/spring-ms/src/main/resources/
 ```
 
 ```
-oc login -u kubeadmin --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
+oc login -u jegan --insecure-skip-tls-verify=true https://api.ocp4.palmeto.org:6443
 oc new-project jegan
 cd ~/spring-ms
 oc new-build --name=hello-microservice --binary=true \
@@ -3937,3 +3599,4 @@ rm -f rolling.log recreate.log alice.txt bob.txt carol.txt dave.txt
 oc delete project jegan
 while oc get project jegan >/dev/null 2>&1; do sleep 5; done
 ```
+
