@@ -1,0 +1,313 @@
+Notes:
+
+Day 1:
+
+what is the difference between low level and high level software?
+Low-level software operates close to the hardware and processor instructions, while high-level software uses strong abstraction to stay closer to human logic and user tasks.
+
+difference between Container Runtime and Container Engines
+A container runtime is the core software layer that actually runs and isolates container processes on a host OS, while a container engine is a higher-level platform that wraps around a runtime to give you user-friendly tools for building, pulling, networking, and managing containers.
+In short, When you use a tool like Docker (the container engine), you press the gas pedal, and Docker tells the hidden worker underneath (the container runtime) to actually make the wheels turn.
+
+Difference b/w container and image?
+An image is a static, read-only blueprint or template containing an app and its dependencies, while a container is a live, running instance created from that image.
+
+How the podman name came
+The name Podman stands for POD MANager. It comes from the tool's ability to manage pods—groups of one or more containers that run together and share resources, a concept popularized by Kubernetes.
+
+why teams switch from Docker to Podman
+Teams usually switch from Docker to Podman for improved security (daemonless and rootless architecture), native Kubernetes pod compatibility, and avoiding Docker Desktop licensing costs.
+
+1. Better Security (Daemonless & Rootless)
+
+• No central background daemon: Docker relies on a single, constantly running background process (dockerd). If that daemon crashes, every running container goes down with it. Podman is daemonless—it runs containers directly as standard child processes of the user who launched them.
+• True rootless mode out of the box: Historically, Docker's daemon required root (administrator) privileges, meaning a vulnerability inside a container could potentially give an attacker root access to the entire host machine. Podman was built from day one to run rootless, mapping a normal, unprivileged user on your machine to the "root" user inside the container.
+
+2. Avoiding Docker Desktop Licensing Fees
+
+• While the core Docker Engine is open-source, Docker Desktop (the app most developers use on Mac and Windows) requires a paid subscription for medium-to-large enterprises (companies with over 250 employees or more than $10 million in annual revenue).
+• Podman and Podman Desktop are completely free and open-source (Apache 2.0 license) for commercial use at any scale, saving large organizations significant licensing costs.
+
+
+YAML generation: You can build and test a multi-container app in Podman, then run a single command (podman generate kube) to export a working Kubernetes YAML file ready for deployment (or feed existing Kubernetes YAML directly into Podman to run locally).
+
+
+DOCKER - is a process/service with root access
+PODMAN - standalone application which doesnt require root access.
+
+Palmeto User:
+cd /var/lib/docker
+docker run -dit --name naga-c4 --hostname naga-c4 -v /:myroot ubuntu:latest /bin/bash
+docker exec -it naga-c4 /bin/bash
+ls
+cd myroot
+ls
+cd var/lib/docker
+ls
+
+cd~
+chroot myroot
+useradd -m sriram -s /bin/bash
+
+I can give access to someone and add as admin
+
+But in podman, it will give the error. >> useradd: cannot lock /etc/passwd; try again later.
+
+Even read also not allowed
+cat /etc/subdoers
+>> cat: /etc/subdoers Permission denied
+
+From root user:
+Using podman container, we can access root.
+
+COPY ON WRITE Strategy follows by DOCKER
+Main file >> edit 1 >> edit 2....on the same file.
+Main file >> deleted
+Main file wont change for the first
+
+Copy-on-Write (CoW) is an optimization strategy where multiple processes or containers share the exact same original data until one of them tries to modify it—at which point, a private copy of that specific file or memory block is made for the modifier, leaving the original untouched.
+
+
+Layman's Analogy
+
+Imagine a group of 10 students sharing one master textbook in a library:
+• Reading: All 10 students can read page 42 at the exact same time without needing 10 separate copies of the book.
+• Writing (Copy-on-Write): If Student A wants to highlight a sentence or scribble notes on page 42, the librarian quickly photocopies just page 42 and hands it to Student A. Student A marks up their photocopy, while the master textbook stays spotless for the other 9 students.
+
+
+Key Benefits & Trade-offs
+
+• Pros: Near-instant container startup (no copying gigabytes of files first) and huge storage/memory savings.
+• Cons: The first time a container modifies a massive existing file (like a multi-gigabyte database file inside the image), copying it up to the writable layer causes a brief latency spike—which is why heavy database files are stored in external Volumes instead of inside the container's writable layer.
+
+
+----------
+
+Kubernetes is deprecating Docker as a Container runtime after v1.20
+
+Kuberbetes support for Docker via dockershin
+
+group of whales is called POD
+docker logo is Whale
+
+Red Hat acquired 'coreOS', expanding Kubernets
+
+PODMAN created by RedHat 
+
+
+Difference between Virtualization & Containerization?
+
+Containers can use for testing in prod simulated env.
+
+1 Server into multi virtualizations and each virtulization partitioned into multiple containers.
+
+Virtualization creates multiple simulated computers (Virtual Machines), each with its own full operating system on top of physical hardware, while Containerization packages just an application and its dependencies into isolated user-space environments that all share the same host operating system kernel.
+
+Layman's Analogy
+
+• Virtualization = Single-Family Houses: Every house has its own complete foundation, plumbing, electrical system, and roof (its own Guest OS). It offers maximum privacy and independence, even allowing one house to be built differently (e.g., Windows) from the house next door (e.g., Linux), but it takes a lot of land, time, and money to build each one.
+• Containerization = Apartments in One Building: All apartments share the exact same building foundation, plumbing, and heating system (the Host OS kernel), while each tenant still has their own locked door and private living space. You can fit way more apartments on the same plot of land, and people can move in almost instantly.
+
+Monolithic architecture >> MicroService and Containerization.
+
+If I want to scale up only 2-3 services in a monolithic application, we need to create more instances of servers to handle the unexpected load, this is where when we migrated into microservices and containerized it, you can scale up those.
+
+
+why the container life is small and how it is still useful in IT?
+Containers are intentionally short-lived (ephemeral) because they are treated like disposable workers rather than permanent servers—and that exact disposability is what makes modern IT systems faster, cheaper, and far more reliable.
+
+Why a Container's Life Is Short
+
+• No full OS overhead: Because a container doesn't boot a full operating system, it takes milliseconds to start and milliseconds to destroy—making it effortless to spin up and tear down on demand.
+• "Cattle, not pets" philosophy: Traditional servers were treated like pets—named, carefully maintained, patched in place, and kept alive for years. Containers are treated like cattle—identical, disposable units. If something goes wrong or an update is needed, you don't log in to fix a running container; you simply destroy it and launch a fresh one from an updated image.
+• Stateless design: A container's internal filesystem is temporary. Once a container stops or gets deleted, any data written inside it vanishes—encouraging teams to keep applications clean, predictable, and free of leftover junk files ("configuration drift").
+
+How Short-Lived Containers Are Useful in IT
+
+That temporary nature solves several massive problems in real-world software operations:
+1. Instant Auto-Scaling for Traffic Spikes: During a flash sale or viral event (like a big cricket match stream or e-commerce sale), systems can automatically spin up 500 extra containers in seconds to handle the crowd, and then kill them the moment traffic drops—so companies only pay for computing power when they actually need it.
+2. Self-Healing Systems: Orchestrators like Kubernetes constantly watch containers. If an app crashes or freezes, Kubernetes immediately kills the broken container and replaces it with a brand-new healthy one in under a second, often before users even notice a hiccup.
+3. Zero-Downtime Updates & Rollbacks: To release a new feature, systems gradually start containers running v2 of your app while shutting down old containers running v1. If v2 has a critical bug, you instantly kill the v2 containers and spin back up v1 containers in seconds.
+4. Clean CI/CD Testing & Batch Jobs: Developers spin up temporary containers to run automated tests or process a single data batch, and the containers automatically self-destruct the second the task finishes—leaving zero messy leftovers on the server.
+5. Running Databases & Permanent Data Safely: Even though the container dies quickly, important data (like user accounts or orders) is saved externally using Volumes or cloud databases. When a database container gets replaced during an upgrade, the brand-new container simply reconnects to the existing external storage volume without losing a single byte.
+
+
+systemctl status docker
+id - give
+
+----
+docker network ls
+docker network inspect bridge
+Subnet 172.17.0.0/16
+IPV4 IP Address - 4 bytes(32 bits)
+CIDR 16 bits - Fixed(That 16 tells how many are fixed)
+17 - Fixed
+0/16 - change - 172.17.0.0 to 172.17.0.255
+
+256 X 256 = 65535
+
+docker network create my-custom-etwork
+docker network inspect my-custom-network
+docker run -dit --name c3 --hostname c3 --network=my-customer-network1 unbuntu:latest /bin/bash >>172.17.0.2
+docker run -dit --name c3 --hostname c3 --network=my-customer-network2 unbuntu:latest /bin/bash  >>172.17.0.3
+
+These two cannot connect as it is how designed in Docker to restrict unauthorized use.
+
+Search - Kubernetes network addon
+
+private ip - within the same system, restricting from outside.
+
+
+docker run --dit --name c5 --hostname c5 --ip 172.17.0.100 --network=my-custom-network1 ubuntu:latest
+
+
+mkdir CustomImage
+cd CustomImage
+vim Dockerfile
+docker build -t my-custom-ubuntu:1.0
+docker images | grep my-custom
+docker run -dit --name c100 --hostname c100 my-custom
+
+
+Dockerfile commands - list is small.
+Read it.
+
+docker <resource> inspect <file>
+docker image inspect nginx:latest
+
+Copying files and container
+docker rm -f $(docker ps -aq)
+
+The command docker rm -f $(docker ps -aq) force-deletes every single container on your system—both currently running and stopped—in one shot.
+
+Step-by-Step Breakdown
+
+The command works from the inside out:
+1. $( ... ) (Command Substitution): Runs the inner command first and feeds its output directly into the outer command.
+2. docker ps -aq (The Inner Command):
+	• docker ps lists running containers.
+	• -a (--all) expands the list to include stopped/exited containers too.
+	• -q (--quiet) strips out all details (names, ports, status) and outputs only the Container IDs.
+3. docker rm -f (The Outer Command):
+	• docker rm deletes containers by their ID.
+	• -f (--force) forces running containers to stop immediately (sending a SIGKILL signal) before deleting them, instead of throwing an error that a container is still running.
+
+What It Does and Does Not Touch
+
+• Deletes: Every running container and every stopped container on your machine, along with their temporary writable layers.
+• Keeps safe: Your downloaded images (docker images), named volumes, and custom networks remain untouched.
+(Warning: Because -f kills running processes abruptly without giving apps time to finish saving or shutting down gracefully, it's great for cleaning up a local dev environment, but dangerous to run on a shared or production server.)
+
+
+--------
+Copying file from local into a container
+
+docker run -d --name jegan-nginx --hostname jegan-nginx nginx:latest
+docker ps
+echo "Welcome" > index.html
+cat index.html
+docker cp index.html jegan-nginx:/usr/share/nginx/html/index.html
+docker inspect {{.NetworkSettings.IPAddress}} jegan-nginx
+
+
+To filter containers
+docker ps -f "name=jegan"
+
+
+sudo su -
+cd containers
+cd var/lib/docker
+
+
+When we restart the container, the assigned IP address will change. unless no change in the IP Address.
+
+# Port Forwarding - To open the IP of server 1 in another server
+
+docker run -d -p 9090:80 nginx:latest
+
+9090 - local
+80 - container port
+
+set -o vi
+
+Search - Load balancing configuration
+
+
+
+---
+
+
+If I installed docker in my system(with a web server and an html page), how can I access from anywhere?
+
+o access a Dockerized web server running on your local computer from anywhere on the internet, I recommend using Cloudflare Tunnel (or ngrok)—it safely exposes your local container to a public web URL in minutes without messing with router settings or exposing your home IP address.
+First, make sure your container is actually exposing its web port to your local computer using the -p (publish) flag:
+bash
+docker run -d -p 8080:80 my-web-server
+Use code with caution.
+(Verify it works locally first by opening http://localhost:8080 in your browser).
+Once it works locally, choose one of these three ways to make it reachable from anywhere:
+
+Option 1: Tunneling Services (Easiest & Safest)
+
+Tools like Cloudflare Tunnel, ngrok, or Tailscale Funnel create a secure outbound connection from your laptop to their servers, giving you a public HTTPS link anyone can visit—even if you are on mobile hotspot, behind college/office Wi-Fi, or using a home broadband ISP with CGNAT (common with JioFiber, Airtel, ACT, etc. in India).
+• How it works (using ngrok as a quick example):
+	1. Install ngrok on your system.
+	2. Run ngrok http 8080.
+	3. It immediately gives you a public link like https://ngrok-free.app that forwards traffic straight to your Docker container.
+• Best for: Quick demos, testing webhooks, and bypassing restrictive ISP routers safely.
+• Trade-off: Your computer must stay awake and connected to the internet; free tiers often generate a random URL each time you restart.
+
+Option 2: Router Port Forwarding + Dynamic DNS (Traditional Home Setup)
+
+If you want to connect directly to your home network without a third-party tunnel:
+1. Allow the port in your OS firewall: Open port 8080 on Windows Defender Firewall or Linux ufw.
+2. Configure Port Forwarding on your Wi-Fi router: Log into your router's admin page (192.168.1.1 or 192.168.0.1) and forward external port 80 (or 8080) to your computer's local IP address (e.g., 192.168.1.15).
+3. Find your Public IP (or set up DuckDNS): Search "what is my IP" to get your public address, or use a free Dynamic DNS service (like DuckDNS) so you have a stable domain name even when your ISP changes your IP.
+• Best for: Home labs where you have a dedicated public IPv4 address.
+• Trade-off: Fails if your ISP uses CGNAT (very common on Indian residential fiber connections unless you pay extra for a static IP), and exposing ports directly puts your home network at higher security risk.
+
+Option 3: Deploy Your Container to a Cloud Server (Best for 24/7 Production)
+
+If you want your HTML page to stay online permanently without keeping your personal computer running:
+1. Push your Docker image to Docker Hub.
+2. Rent a cheap cloud virtual machine (like AWS EC2, DigitalOcean, Linode, or Hetzner—many offer free tiers or $4–$6/month plans) or use a container hosting platform like Render or Railway.
+3. Run your docker run -d -p 80:80 ... command on that cloud server and visit its public IP address.
+• Best for: Real websites, portfolios, or apps that need 24/7 uptime.
+• Trade-off: Costs a small monthly fee once free-tier credits expire.
+
+
+# Day 2
+
+Container Orchestration
+
+oc get pods --all-namespaces -o wide | grep controller/etcd/
+
+PODs are containers
+
+
+Stateful - ChatGPT
+Stateless - Google Search - wont remember the past transactions.
+
+
+Diff between Node, Server, POD
+A Server is the underlying physical or virtual computer hardware, a Node is a server that has been registered into a Kubernetes cluster to run workloads, and a Pod is the smallest deployable software unit inside Kubernetes that wraps and runs your actual container(s) on a Node.
+
+Layman's Analogy: Real Estate
+
+• Server = A Raw Plot of Land & Building: A physical machine in a data center or a virtual machine (like an AWS EC2 instance) with CPU, RAM, and an OS. On its own, it knows nothing about Kubernetes.
+• Node = A Building Registered in a City's Logistics Network: Once you install Kubernetes agents (kubelet and a container runtime) on that server and connect it to the Control Plane, Kubernetes recognizes that server as a Node ready to host workloads.
+• Pod = An Individual Apartment Unit Inside That Building: The actual living space (isolated network IP, shared storage) where your application (the container) lives and runs. One Node can host dozens or hundreds of Pods.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
