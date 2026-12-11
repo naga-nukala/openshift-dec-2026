@@ -1,0 +1,58 @@
+# The provisioner mounts the NFS export through a PVC, not an inline nfs: volume.
+# OpenShift 4.22 SCCs (anyuid, restricted-v2) forbid inline nfs volumes, so a
+# statically-bound PV/PVC is the pattern that schedules cleanly.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nfs-provisioner-root
+spec:
+  capacity: { storage: 100Gi }         # nominal; NFS is not size-enforced
+  accessModes: ["ReadWriteMany"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""                  # bind directly, no dynamic class
+  mountOptions: ["nfsvers=4.1", "nolock"]
+  nfs:
+    server: "192.168.2.200"
+    path: "/var/nfs/jegan/mysql"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nfs-provisioner-root
+  namespace: team-a
+spec:
+  accessModes: ["ReadWriteMany"]
+  storageClassName: ""
+  resources: { requests: { storage: 100Gi } }
+  volumeName: nfs-provisioner-root
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nfs-client-provisioner
+  namespace: team-a
+  labels: { app: nfs-client-provisioner }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: nfs-client-provisioner }
+  template:
+    metadata:
+      labels: { app: nfs-client-provisioner }
+    spec:
+      serviceAccountName: nfs-client-provisioner
+      containers:
+      - name: nfs-client-provisioner
+        image: registry.k8s.io/sig-storage/nfs-subdir-external-provisioner:v4.0.18
+        volumeMounts:
+        - name: nfs-client-root
+          mountPath: /persistentvolumes
+        env:
+        - { name: PROVISIONER_NAME, value: k8s-sigs.io/nfs-subdir-external-provisioner }
+        - { name: NFS_SERVER, value: "192.168.2.200" }
+        - { name: NFS_PATH,   value: "/var/nfs/jegan/mysql" }
+      volumes:
+      - name: nfs-client-root
+        persistentVolumeClaim:
+          claimName: nfs-provisioner-root
