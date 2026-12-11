@@ -631,6 +631,18 @@ Note
   restart. Fine for class
 </pre>
 
+#### Troubleshooting
+<pre>
+- In case, you are not seeing alertmanager-user-workload-0 and alertmanager-user-workload-1 pods, run the command below
+</pre>
+
+```
+oc apply -f admin/user-workload-monitoring-config.yaml
+until oc -n $UWM get pod alertmanager-user-workload-0 >/dev/null 2>&1; do sleep 10; done
+oc -n $UWM wait --for=condition=Ready pod --all --timeout=300s
+oc -n $UWM get pods -l app.kubernetes.io/name=alertmanager
+```
+
 #### ADMIN - let trainees route alerts in their own projects
 Creating an AlertmanagerConfig needs the alert-routing-edit role. OpenShift binds it per project,
 but each trainee's project jegan is created and deleted in every lab. So add the same rights to
