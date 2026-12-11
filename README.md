@@ -6,9 +6,14 @@
 ## Server 2 
 ![server2](server2.png)
 
-## Pre-test url
+## Post Assessment Link
 <pre>
-https://forms.cloud.microsoft/r/uJDHxfXWSX
+https://forms.cloud.microsoft/r/1z1LM7sxum
+</pre>
+ 
+## Feedback Link
+<pre>
+https://forms.cloud.microsoft/r/Q6YJD3F83p
 </pre>
 
 ## Lab readiness ( Ubuntu Terminal )
